@@ -10,22 +10,22 @@
     train_set, test_set = load_data(dataset, representation, split_type)
 
     # K-fold repetition
-    # Return k best models in each fold
-    # D_train -> k * (D_tr, D_val)
-    # For each fold:
+    # For fold in train_set:
     #   Search hyperparameter grid on D_tr, evaluate on D_val
     #   Get the best model
-    # Get k best models
-    best_model_lists = k_fold_hyperparameter(model, train_set)
+    #   Active learning on D_tr
+    #   Test on the held-out test set
 
     results = []
-    for best_model in best_model_lists:
+    for k in fold:
+        train, val = split(train_set)
+        best_model = search_random_hyperparameter(train, val, grid)
         pipeline = ActiveLearningPipeline(best_model,
                                           acq_func,
                                           ...
         )
         history = run_pipeline(pipeline,
-                               train_set,  # Active learning
+                               train,  # Active learning
                                test_set,  # Evaluation
                                ...
         )
