@@ -9,9 +9,14 @@
     # Hold out the test set first
     train_set, test_set = load_data(dataset, representation, split_type)
 
-    # K-fold cross-validation
+    # K-fold repetition
     # Return k best models in each fold
-    best_model_lists = cv_hyperparameter(model, train_set)
+    # D_train -> k * (D_tr, D_val)
+    # For each fold:
+    #   Search hyperparameter grid on D_tr, evaluate on D_val
+    #   Get the best model
+    # Get k best models
+    best_model_lists = k_fold_hyperparameter(model, train_set)
 
     results = []
     for best_model in best_model_lists:
@@ -29,6 +34,6 @@
             "fold": k,
             "model_type": ,
             "uq": ,
-            "history": ,
+            "history": history,
         })
     ```
