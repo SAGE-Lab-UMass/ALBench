@@ -20,6 +20,8 @@
                                           ...
         )
         history = run_pipeline(pipeline,
+                               train_set,  # Active learning
+                               test_set,  # Evaluation
                                ...
         )
 
