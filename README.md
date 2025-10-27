@@ -1,6 +1,6 @@
 # Current experimental design issues
 
-1. We used `X_tr, X_te, y_tr, y_te = train_test_split(X, y, train_size=500, random_state=seed)` to get 500 training samples to do cross-validation hyperparameter selection for a model. But subsequently, we used ` pool_idx, test_idx = train_test_split(all_idx, test_size=0.2, random_state=42)` to split the training pool and test set, the test set here may have been selected in the 500 training samples in the previous hyperparameter selection.
+1. In short, **the test set wasn't held out, there's a potential data leakage issue**. We used `X_tr, X_te, y_tr, y_te = train_test_split(X, y, train_size=500, random_state=seed)` to get 500 training samples to do cross-validation hyperparameter selection for a model. But subsequently, we used ` pool_idx, test_idx = train_test_split(all_idx, test_size=0.2, random_state=42)` to split the training pool and test set, the test set here may have been selected in the 500 training samples in the previous hyperparameter selection.
 
 2. The bottleneck of the long execution time is due to the cross-validation and GP model itself.
 
