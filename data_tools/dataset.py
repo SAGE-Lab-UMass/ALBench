@@ -1,0 +1,277 @@
+import random
+from typing import List, Dict, Any, Literal, Tuple
+import numpy as np
+import pandas as pd
+
+from rdkit import Chem, DataStructs
+from rdkit.Chem.Scaffolds import MurckoScaffold
+from rdkit.Chem import Descriptors, AllChem
+from torch_geometric.datasets import MoleculeNet
+
+
+def get_scaffold(smiles: str):
+    mol = Chem.MolFromSmiles(smiles)
+    if mol is not None:
+        scaffold = MurckoScaffold.GetScaffoldForMol(mol)
+        return Chem.MolToSmiles(scaffold)
+    else:
+        return None
+
+
+# From Chemprop 1.6.1
+def scaffold_balanced_split(
+    samples: List[Dict[str, Any]],
+    val_ratio: float = 0.2,
+    seed: int = 42,
+    verbose: bool = True,
+) -> Tuple[List[int], List[int]]:
+
+    scaffolds = []
+    valid_indices = []
+
+    for i, item in enumerate(samples):
+        s = get_scaffold(item["smiles"])
+        if s is not None:
+            scaffolds.append(s)
+            valid_indices.append(i)
+
+    # projection: scaffold -> indices
+    scaffold_to_indices = {}
+    for real_idx, s in zip(valid_indices, scaffolds):
+        scaffold_to_indices.setdefault(s, []).append(real_idx)
+
+    scaffold_index_sets = list(scaffold_to_indices.values())
+    total_sample_count = len(samples)
+    val_size_target = int(val_ratio * total_sample_count)
+    train_size_target = total_sample_count - val_size_target
+
+    big_sets, small_sets = [], []
+    for index_set in scaffold_index_sets:
+        if len(index_set) > val_size_target // 2:
+            big_sets.append(index_set)
+        else:
+            small_sets.append(index_set)
+
+    rng = random.Random(seed)
+    rng.shuffle(big_sets)
+    rng.shuffle(small_sets)
+    all_index_sets = big_sets + small_sets
+
+    train_indices = []
+    val_indices = []
+    for index_set in all_index_sets:
+        if len(train_indices) + len(index_set) <= train_size_target:
+            train_indices.extend(index_set)
+        else:
+            val_indices.extend(index_set)
+
+    if verbose:
+        # Map from sample index to scaffold string
+        index_to_scaffold = {}
+        for scaffold, indices in scaffold_to_indices.items():
+            for idx in indices:
+                index_to_scaffold[idx] = scaffold
+
+        # Get unique scaffolds in train and val splits
+        train_scaffolds = set(index_to_scaffold[idx] for idx in train_indices)
+        val_scaffolds = set(index_to_scaffold[idx] for idx in val_indices)
+
+    print(f"Set1 scaffold: {len(train_scaffolds)} | Set2 scaffold: {len(val_scaffolds)}")
+
+    return train_indices, val_indices
+
+
+def compute_rdkit_descriptors(smiles_list: List[str]) -> np.ndarray:
+    descriptor_funcs = Descriptors._descList
+    descriptor_names = [desc_name for desc_name, _ in descriptor_funcs]
+    n_samples = len(smiles_list)
+    rdkit_descs = np.zeros((n_samples, len(descriptor_names)))
+
+    for i, smi in enumerate(smiles_list):
+        mol = Chem.MolFromSmiles(smi)
+        if mol is not None:
+            rdkit_descs[i, :] = [desc_fn(mol) for _, desc_fn in descriptor_funcs]
+        else:
+            rdkit_descs[i, :] = np.nan
+
+    rdkit_df = pd.DataFrame(rdkit_descs, columns=descriptor_names)
+    rdkit_df = rdkit_df.fillna(rdkit_df.mean())
+    return rdkit_df.values
+
+
+def smiles_to_ecfp(smi: str, radius=2, n_bits=2048) -> np.ndarray:
+    mol = Chem.MolFromSmiles(smi)
+    if mol is None:
+        return None
+    bv = AllChem.GetMorganFingerprintAsBitVect(mol, radius, nBits=n_bits)
+    arr = np.zeros((n_bits,), dtype=np.uint8)
+    DataStructs.ConvertToNumpyArray(bv, arr)
+    return arr
+
+
+def split_train_val(samples, split="scaffold", val_ratio=0.2, seed=42):
+    """
+    Split train_val into train/val
+    """
+    if split == "scaffold":
+        train_idx, val_idx = scaffold_balanced_split(
+            samples, val_ratio=val_ratio, seed=seed
+        )
+    else:  # random
+        rng = random.Random(seed)
+        indices = list(range(len(samples)))
+        rng.shuffle(indices)
+        val_size = int(len(samples) * val_ratio)
+        val_idx = indices[:val_size]
+        train_idx = indices[val_size:]
+
+    train_set = [samples[i] for i in train_idx]
+    val_set = [samples[i] for i in val_idx]
+    return train_set, val_set
+
+
+class MoleculeDatasetBuilder:
+    """
+    Create train_val_set and test_set
+    - representation: "ecfp" | "rdkit" | "unimol" | ...
+    - split: "scaffold" | "random"
+    """
+
+    def __init__(
+        self,
+        representation: Literal["ecfp", "rdkit"] = "ecfp",
+        split: Literal["scaffold", "random"] = "scaffold",
+        val_ratio: float = 0.2,
+        seed: int = 42,
+        # MoleculeNet config
+        molnet_root: str = "./data/MoleculeNet",
+        molnet_name: str = "ESOL",
+        # custom config
+        custom_trainval: str = None,
+        custom_test: str = None,
+        smiles_col: str = "Smiles",
+        target_col: str = "MTB Standardized Residuals",
+    ):
+        self.representation = representation
+        self.split = split
+        self.val_ratio = val_ratio
+        self.seed = seed
+        self.molnet_root = molnet_root
+        self.molnet_name = molnet_name
+
+        self.custom_trainval = custom_trainval
+        self.custom_test = custom_test
+        self.smiles_col = smiles_col
+        self.target_col = target_col
+
+    def _load_moleculenet(self):
+        dataset = MoleculeNet(self.molnet_root, self.molnet_name)
+
+        # The dataset in MoleculeNet has:
+        # data.smiles / data.y
+        all_samples = []
+        for data in dataset:
+            smiles = data.smiles
+            y = float(data.y) if data.y.numel() == 1 else data.y.numpy()
+            all_samples.append(
+                {
+                    "smiles": smiles,
+                    "y": y,
+                }
+            )
+
+        return all_samples
+
+    def _load_custom(self):
+        """
+        The custom dataset that has split train_val and test
+        """
+        assert self.custom_trainval is not None, "custom_trainval must be provided"
+        assert self.custom_test is not None, "custom_test must be provided"
+
+        def load_csv(path):
+            df = pd.read_csv(path)
+            samples = []
+            for _, row in df.iterrows():
+                smi = str(row[self.smiles_col])
+                y = row[self.target_col]
+                samples.append({"smiles": smi, "y": y})
+            return samples
+
+        trainval_samples = load_csv(self.custom_trainval)
+        test_samples = load_csv(self.custom_test)
+        return trainval_samples, test_samples
+
+    def _add_representation(self, samples):
+        if self.representation == "ecfp":
+            for item in samples:
+                item["repr"] = smiles_to_ecfp(item["smiles"])
+        elif self.representation == "rdkit":
+            smiles_list = [item["smiles"] for item in samples]
+            rdkit_mat = compute_rdkit_descriptors(smiles_list)  # (N, D)
+            for item, vec in zip(samples, rdkit_mat):
+                item["repr"] = vec.astype(np.float32)
+        else:
+            raise ValueError(f"Unknown representation: {self.representation}")
+
+    def build(self):
+        if not (self.custom_trainval and self.custom_test):  # moleculenet
+            all_samples = self._load_moleculenet()
+
+            # Split train_val_raw / test_raw
+            if self.split == "scaffold":
+                trainval_idx, test_idx = scaffold_balanced_split(
+                    all_samples, val_ratio=self.val_ratio, seed=self.seed
+                )
+            else:  # random
+                rng = random.Random(self.seed)
+                indices = list(range(len(all_samples)))
+                rng.shuffle(indices)
+                test_size = int(len(all_samples) * self.val_ratio)
+                test_idx = indices[:test_size]
+                trainval_idx = indices[test_size:]
+
+            trainval_raw = [all_samples[i] for i in trainval_idx]
+            test_raw = [all_samples[i] for i in test_idx]
+
+        else:  # custom
+            trainval_raw, test_raw = self._load_custom()
+
+        self._add_representation(trainval_raw)
+        self._add_representation(test_raw)
+
+        return trainval_raw, test_raw
+
+
+if __name__ == "__main__":
+    builder = MoleculeDatasetBuilder(
+        representation="rdkit",
+        custom_trainval="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/train_scaffold_split.csv",
+        custom_test="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/test_scaffold_split.csv",
+    )
+    trainval_set, test_set = builder.build()
+    print(f"TrainVal size: {len(trainval_set)} | Test size: {len(test_set)}")
+    print(f"Example trainval sample: {trainval_set[0]}")
+
+    # builder = MoleculeDatasetBuilder(
+    #     representation="rdkit",
+    #     split="scaffold",
+    #     val_ratio=0.2,
+    #     seed=42,
+    #     molnet_name="FreeSolv",
+    # )
+    # trainval_set, test_set = builder.build()
+    # print(f"TrainVal size: {len(trainval_set)} | Test size: {len(test_set)}")
+    # print(f"Example trainval sample: {trainval_set[0]}")
+
+
+"""
+TrainVal size: 1422 | Test size: 136
+
+Example trainval sample:
+{
+ 'smiles': 'O=C1NC(CCC1(CC)C2=CC=C(N=[N+]=[N-])C=C2)=O',
+ 'y': -0.4199528354619971,
+ 'repr': array([ 1.2154893e+01,  1.2154893e+01, ...])
+}
+"""

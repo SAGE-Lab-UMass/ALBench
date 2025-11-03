@@ -1,18 +1,13 @@
 import os
+import sys
 import argparse
 import json
-import pandas as pd
-import numpy as np
 import pickle
 from sklearn.model_selection import train_test_split
 
-from model.ft_pipeline import build_best_model
-from model.AL_pipeline import ActiveLearningPipeline, Model, run_pipeline
-from acquisition.acq_func import get_acquisition_function
-from data.dataset import get_al_dataset
-from data.fingerprint import smiles_to_ecfp
-
-import sys
+from model.AL_pipeline import run_gp_active_learning
+from data_tools.dataset import MoleculeDatasetBuilder, split_train_val
+from utils.helpers import get_Xy, summarize_single_history
 
 
 parser = argparse.ArgumentParser(description="Run repeated active learning experiments.")
@@ -21,18 +16,20 @@ parser.add_argument("--dataset", type=str, default="permeability",
 parser.add_argument("--representation", type=str, default="ecfp")
 parser.add_argument("--model_type", type=str, default="rf", choices=["rf", "gp"],
                     help="base regressor type")
-parser.add_argument("--uq", type=str, default="pi",
-                    help="acquisition function, pi / ei / ucb / random")
+parser.add_argument("--uq", type=str, default="PI",
+                    help="acquisition function, PI / EI / UCB / random")
 parser.add_argument("--repeats", type=int, default=10,
                     help="independent experiment repeats")
 parser.add_argument("--seed", type=int, default=42)
-parser.add_argument("--init_train_size", type=int, default=500,
+parser.add_argument("--init_train_size", type=int, default=200,
                     help="initial training set size for active learning")
-parser.add_argument("--batch_size", type=int, default=25,
+parser.add_argument("--iteration", type=int, default=15,
+                    help="number of active learning iterations")
+parser.add_argument("--batch_size", type=int, default=50,
                     help="active learning batch size")
 args = parser.parse_args()
 
-exp_name = f"{args.dataset}_{args.model_type}_{args.uq}"
+exp_name = f"{args.dataset}_{args.representation}_{args.uq}"
 save_path = os.path.join("./results", exp_name)
 os.makedirs(save_path, exist_ok=True)
 
@@ -46,72 +43,63 @@ for r in range(args.repeats):
     seed = args.seed + r
     print(f"\n=== Running repeat {r+1}/{args.repeats} with seed={seed} ===")
 
-    # Encapsulate a get_dataset():
-    # get data from MoleculeNet or permeability,
-    # generate different representations,
-    # and split them via random/scaffold methods
-    X_col = "ecfp"
-    y_col = "MTB Standardized Residuals"
-
     if r == 0:
-        data = pd.read_csv("./data/siegrist_clean_mtb1600.csv")
-        data["ecfp"] = data["Smiles"].apply(smiles_to_ecfp)
-        df = data[[X_col, y_col]].dropna(subset=[X_col]).reset_index(drop=True)
-        X = np.stack(df["ecfp"].values)
-        y = df[y_col].to_numpy()
+        if args.dataset == "permeability":
+            builder = MoleculeDatasetBuilder(
+                representation=args.representation,
+                custom_trainval="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/train_scaffold_split.csv",
+                custom_test="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/test_scaffold_split.csv",
+            )
+        else:
+            builder = MoleculeDatasetBuilder(
+                representation=args.representation,
+                split="scaffold",
+                val_ratio=0.2,
+                seed=42,  # Fix the test set split
+                molnet_name=args.dataset,
+            )
+        trainval_set, test_set = builder.build()
 
-        with open(os.path.join(save_path, "processed_data.pkl"), "wb") as f:
-            pickle.dump(df, f)
-        np.save(os.path.join(save_path, f"{args.representation}_X.npy"), X)
-        np.save(os.path.join(save_path, f"{args.representation}_y.npy"), y)
-
-        X_tr, X_te, y_tr, y_te = train_test_split(X, y, train_size=500, random_state=seed)
-
-        base_regressor = build_best_model(X_tr, y_tr,
-                                        model_type=args.model_type,
-                                        seed=seed, n_iter=10,
-                                        cv_splits=3, scoring="r2")
-        with open(os.path.join(save_path, "best_model.pkl"), "wb") as f:
-            pickle.dump(base_regressor, f)
+        with open(os.path.join(save_path, "trainval_set.pkl"), "wb") as f:
+            pickle.dump(trainval_set, f)
+        with open(os.path.join(save_path, "test_set.pkl"), "wb") as f:
+            pickle.dump(test_set, f)
     else:
-        with open(os.path.join(save_path, "processed_data.pkl"), "rb") as f:
-            data = pickle.load(f)
-        X = np.load(os.path.join(save_path, f"{args.representation}_X.npy"))
-        y = np.load(os.path.join(save_path, f"{args.representation}_y.npy"))
-
-        with open(os.path.join(save_path, "best_model.pkl"), "rb") as f:
-            base_regressor = pickle.load(f)
+        with open(os.path.join(save_path, "trainval_set.pkl"), "rb") as f:
+            trainval_set = pickle.load(f)
+        with open(os.path.join(save_path, "test_set.pkl"), "rb") as f:
+            test_set = pickle.load(f)
     sys.stdout.flush()
 
-    # The seed to split test set is fixed across repeats for fair comparison
-    # But here's still a data leakage issue since the previous cross-val didn't exclude test set
-    pool_dataset, initial_idx_pool, y_true_full_pool, oracle, X_test, y_test = get_al_dataset(data, X_col, y_col,
-                                                                                        initial_size=args.init_train_size)
-    acq_func = get_acquisition_function(args.uq, pool_dataset, minimize=True)
+    train_set, val_set = split_train_val(
+            trainval_set,
+            split="scaffold",
+            val_ratio=0.2,
+            seed=seed,
+        )
 
-    pipeline = ActiveLearningPipeline(
-        data=pool_dataset,
-        base_model=Model(base_regressor),
-        n_models=1,
-        acquisition=acq_func,
-        oracle=oracle,
-        batch_size=25,
-        random_state=seed,
-        X_test=X_test,
-        y_test=y_test,
-    )
+    X_pool, y_pool = get_Xy(train_set)
+    X_val, y_val = get_Xy(val_set)
+    X_test, y_test = get_Xy(test_set)
 
-    history = run_pipeline(pipeline, initial_idx_pool, y_true_full_pool)
+    history = run_gp_active_learning(X_pool, y_pool, X_val, y_val,
+                                     X_test, y_test, seed,
+                                     strategy=args.uq,
+                                     n_initial=args.init_train_size,
+                                     n_iterations=args.iteration,
+                                     n_batch=args.batch_size)
+    summarize_single_history(history)
 
     history_records = [
         {
-            "round": i,
-            "n_labeled": m.get("n_labeled"),
-            "MAE": m.get("MAE"),
-            "RMSE": m.get("RMSE"),
-            "R2": m.get("R2"),
+            "round": h["round"],
+            "n_labeled": h["n_labeled"],
+            "RMSE_val": h["RMSE_val"],
+            "R2_val": h["R2_val"],
+            "RMSE_test": h["RMSE_test"],
+            "R2_test": h["R2_test"],
         }
-        for i, m in enumerate(history, start=1)
+        for h in history
     ]
 
     run_record = {
