@@ -8,6 +8,8 @@ from rdkit.Chem.Scaffolds import MurckoScaffold
 from rdkit.Chem import Descriptors, AllChem
 from torch_geometric.datasets import MoleculeNet
 
+from unimol_tools import UniMolRepr
+
 
 def get_scaffold(smiles: str):
     mol = Chem.MolFromSmiles(smiles)
@@ -211,6 +213,17 @@ class MoleculeDatasetBuilder:
             rdkit_mat = compute_rdkit_descriptors(smiles_list)  # (N, D)
             for item, vec in zip(samples, rdkit_mat):
                 item["repr"] = vec.astype(np.float32)
+        elif self.representation == "unimol":
+            smiles_list = [item["smiles"] for item in samples]
+            clf = UniMolRepr(data_type='molecule',
+                             remove_hs=False,
+                             model_name='unimolv2',  # avaliable: unimolv1, unimolv2
+                             model_size='570m',  # work when model_name is unimolv2. avaliable: 84m, 164m, 310m, 570m, 1.1B.
+                             )
+            unimol_repr = clf.get_repr(smiles_list, return_atomic_reprs=True)
+            cls_repr = unimol_repr['cls_repr']
+            for item, vec in zip(samples, cls_repr):
+                item["repr"] = vec.astype(np.float32)
         else:
             raise ValueError(f"Unknown representation: {self.representation}")
 
@@ -237,8 +250,9 @@ class MoleculeDatasetBuilder:
         else:  # custom
             trainval_raw, test_raw = self._load_custom()
 
-        self._add_representation(trainval_raw)
-        self._add_representation(test_raw)
+        if self.representation in ["ecfp", "rdkit", "unimol"]:
+            self._add_representation(trainval_raw)
+            self._add_representation(test_raw)
 
         return trainval_raw, test_raw
 

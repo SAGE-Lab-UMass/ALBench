@@ -6,6 +6,7 @@ from torch.nn import MSELoss
 
 from model.GNN import AttentiveFP, DMPNNEncoder
 from utils.GNN_utils import NoamLR
+from utils.GNN_utils import make_loaders, FeatureScaler, TargetScaler
 
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -45,14 +46,13 @@ def test(model, loader, mine=None, combined_weight=None):
     return total_loss / len(loader.dataset)
 
 
-# Pending: need to modify
 @torch.no_grad()
 def get_representations(model, loader, scaler=None, fusion=False):
     model.eval()
     smiles_list = []
     embeddings = []
+    repr_list = []
     y_list = []
-    desc_list = []
 
     for data in tqdm(loader):
         data = data.to(device)
@@ -62,15 +62,15 @@ def get_representations(model, loader, scaler=None, fusion=False):
         embeddings.append(rep.cpu().numpy())
 
         # Extract and inverse target
-        y = data.y.cpu().numpy()
+        y_batch = data.y.cpu().numpy()  # (B, 1) or (B,)
         if scaler is not None:
-            y = scaler.inverse_transform(y)
-        y_list.append(y)
+            y_batch = scaler.inverse_transform(y_batch)
+        y_list.append(y_batch.reshape(-1))
 
         # (optional) get descriptor vector for fusion
-        if (fusion and hasattr(data, 'rdkit')):
-            desc = data.rdkit.cpu().numpy()  # shape: (B, D2)
-            desc_list.append(desc)
+        if (fusion and hasattr(data, 'repr')):
+            desc = data.repr.cpu().numpy()  # shape: (B, D2)
+            repr_list.append(desc)
 
         # Assumes `data.smiles` is a list of SMILES strings of length batch_size
         smiles_batch = data.smiles if isinstance(data.smiles, list) else list(data.smiles)
@@ -78,16 +78,34 @@ def get_representations(model, loader, scaler=None, fusion=False):
 
     # Stack all embeddings and labels
     X = np.concatenate(embeddings)  # shape: (N, emb_dim)
+    y = np.concatenate(y_list)  # shape: (N,)
 
     if fusion:
-        X_desc = np.concatenate(desc_list)  # (N, D2)
-        X = np.concatenate([X, X_desc], axis=1)
+        X_repr = np.concatenate(repr_list)  # (N, D2)
+        X = np.concatenate([X, X_repr], axis=1)
 
-    return X, y
+    return X, y.reshape(-1)
 
 
-def run_GNN(train_set, val_set, test_set, GNN, epochs, batch_size, seed, save_dir):
-    if GNN == 'chemprop':
+def run_GNN(train_list, val_list, test_list, save_dir,
+            GNN="Chemprop", epochs=50, batch_size=50,
+            seed=42, fuse_repr=False):
+
+    feat_scaler = FeatureScaler(targets=['x', 'edge_attr'])
+    train_list = feat_scaler.fit_transform(train_list)
+    val_list = feat_scaler.transform(val_list)
+    test_list = feat_scaler.transform(test_list)
+
+    tgt_scaler = TargetScaler()
+    train_list = tgt_scaler.fit_transform(train_list)
+    val_list = tgt_scaler.transform(val_list)
+    test_list = tgt_scaler.transform(test_list)
+
+    train_loader, val_loader, test_loader = make_loaders(
+        train_list, val_list, test_list, batch_size=batch_size, seed=seed
+    )
+
+    if GNN == 'Chemprop':
         model = DMPNNEncoder(
             hidden_size=300, node_fdim=133, edge_fdim=14,
             depth=3, dropout=0).to(device)
@@ -96,7 +114,7 @@ def run_GNN(train_set, val_set, test_set, GNN, epochs, batch_size, seed, save_di
             in_channels=133, hidden_channels=300, out_channels=1,
             edge_dim=14, num_layers=5, num_timesteps=2, dropout=0.3).to(device)
 
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.0001, weight_decay=0)
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-4, weight_decay=0)
 
     scheduler = NoamLR(
         optimizer,
@@ -120,7 +138,7 @@ def run_GNN(train_set, val_set, test_set, GNN, epochs, batch_size, seed, save_di
         if val_mae < best_val:
             best_val = val_mae
             patience_counter = 0
-            torch.save(model.state_dict(), os.path.join(save_dir, 'best_model.pt'))
+            torch.save(model.state_dict(), os.path.join(save_dir, 'best_GNN.pt'))
         else:
             patience_counter += 1
 
@@ -130,7 +148,13 @@ def run_GNN(train_set, val_set, test_set, GNN, epochs, batch_size, seed, save_di
             print(f"Stop at epoch {epoch - patience_counter} with the best val loss: {best_val}")
             break
 
-    print(f"Best validation loss: {best_val} | RMSE: {np.sqrt(best_val)}")
+    print(f"GNN Best validation loss: {best_val} | RMSE: {np.sqrt(best_val)}")
 
     # Load the best model for final evaluation
-    model.load_state_dict(torch.load(os.path.join(save_dir, 'best_model.pt')))
+    model.load_state_dict(torch.load(os.path.join(save_dir, 'best_GNN.pt')))
+
+    X_pool, y_pool = get_representations(model, train_loader, scaler=tgt_scaler, fusion=fuse_repr)
+    X_val, y_val = get_representations(model, val_loader,  scaler=tgt_scaler, fusion=fuse_repr)
+    X_test, y_test = get_representations(model, test_loader, scaler=tgt_scaler, fusion=fuse_repr)
+
+    return X_pool, y_pool, X_val, y_val, X_test, y_test

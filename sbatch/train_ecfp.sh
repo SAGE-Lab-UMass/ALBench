@@ -15,7 +15,8 @@ cd /work/pi_annagreen_umass_edu/shiyun/ALBench/
 
 # Activate the conda environment
 eval "$(conda shell.bash hook)"
-conda activate permeability_torch
+# conda activate permeability_torch
+conda activate GNN
 
 python -m script.train --dataset permeability \
                        --representation ecfp \

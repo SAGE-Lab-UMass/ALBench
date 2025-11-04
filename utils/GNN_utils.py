@@ -4,8 +4,8 @@ from torch import nn
 from torch.optim import Optimizer
 from torch.optim.lr_scheduler import _LRScheduler
 
-from torch_geometric.data import Data
-from torch_geometric.data.data import size_repr
+from torch_geometric.data import Data, Dataset
+from torch_geometric.loader import DataLoader
 
 from typing import List, Union
 from rdkit import Chem
@@ -265,44 +265,131 @@ class NoamLR(_LRScheduler):
 
 
 class RevIndexedData(Data):
-    def __init__(self, orig):
-        super(RevIndexedData, self).__init__()
-        if orig:
-            for key in orig.keys():
-                self[key] = orig[key]
-            edge_index = self["edge_index"]
-            revedge_index = torch.zeros(edge_index.shape[1]).long()
-            for k, (i, j) in enumerate(zip(*edge_index)):
-                edge_to_i = edge_index[1] == i
-                edge_from_j = edge_index[0] == j
-                revedge_index[k] = torch.where(edge_to_i & edge_from_j)[0].item()
-            self["revedge_index"] = revedge_index
+    """
+    Add revedge_index field to PyG Data.
+    For every directed edge k: (i->j), revedge_index[k] = index of edge (j->i) in edge_index.
+    edge_index must be bidirectional, self-loop for no edge case.
+    """
+    def __init__(self, orig: Data):
+        super().__init__()
+        if orig is None:
+            return
+
+        for key in orig.keys():
+            self[key] = orig[key]
+
+        edge_index = self.edge_index  # [2, E]
+        E = edge_index.size(1)
+
+        # O(E) (src,dst)->idx
+        pairs = edge_index.t().tolist()  # List[[src, dst], ...]
+        pair2idx = {(src, dst): idx for idx, (src, dst) in enumerate(pairs)}
+
+        # O(E) find reverse edge
+        revedge = torch.empty(E, dtype=torch.long)
+        for idx, (src, dst) in enumerate(pairs):
+            rev = pair2idx.get((dst, src), idx)  # Self-loop if not found
+            revedge[idx] = rev
+
+        self.revedge_index = revedge  # [E], torch.long
 
     def __inc__(self, key, value, *args, **kwargs):
         if key == "revedge_index":
-            return self.revedge_index.max().item() + 1
-        else:
-            return super().__inc__(key, value)
+            # The increment is the number of edges
+            return int(self.edge_index.size(1))
+        return super().__inc__(key, value)
 
     def __repr__(self):
-        cls = str(self.__class__.__name__)
-        has_dict = any([isinstance(item, dict) for _, item in self])
-
-        if not has_dict:
-            info = [size_repr(key, item) for key, item in self]
-            return "{}({})".format(cls, ", ".join(info))
-        else:
-            info = [size_repr(key, item, indent=2) for key, item in self]
-            return "{}(\n{}\n)".format(cls, ",\n".join(info))
+        cls = self.__class__.__name__
+        info = [f"{k}={tuple(v.size()) if hasattr(v, 'size') else type(v)}" for k, v in self]
+        return f"{cls}({', '.join(info)})"
 
 
 class RevIndexedDataset(Dataset):
-    def __init__(self, orig):
-        super(RevIndexedDataset, self).__init__()
-        self.dataset = [RevIndexedData(data) for data in orig]
+    def __init__(self, orig_list):
+        super().__init__()
+        self.dataset = [RevIndexedData(d) for d in orig_list]
 
     def __getitem__(self, idx):
         return self.dataset[idx]
 
     def __len__(self):
         return len(self.dataset)
+
+
+def smiles_to_pyg_data(smiles, y, repr=None):
+    """
+    Convert (smiles, y, [repr]) into PyG Data:
+      - data.x: [num_atoms, node_dim]
+      - data.edge_index: [2, num_edges*2] bidirectional
+      - data.edge_attr: [num_edges*2, edge_dim]
+      - data.y: [1]
+      - data.smiles
+      - data.repr: fingerprint for fusion
+    """
+    mol = Chem.MolFromSmiles(smiles)
+    if mol is None:
+        raise ValueError(f"Invalid SMILES: {smiles}")
+
+    # Atom feature
+    x_list = [atom_features(atom) for atom in mol.GetAtoms()]
+    x = torch.tensor(x_list, dtype=torch.float)
+
+    # Bond feature and edge index (bidirectional)
+    edge_index_i, edge_index_j, e_attr = [], [], []
+    for bond in mol.GetBonds():
+        i, j = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+        bf = bond_features(bond)
+        # i->j
+        edge_index_i.append(i); edge_index_j.append(j); e_attr.append(bf)
+        # j->i
+        edge_index_i.append(j); edge_index_j.append(i); e_attr.append(bf)
+
+    if len(e_attr) == 0:
+        # No edge
+        for i in range(mol.GetNumAtoms()):
+            edge_index_i.append(i); edge_index_j.append(i); e_attr.append(bond_features(None))
+
+    edge_index = torch.tensor([edge_index_i, edge_index_j], dtype=torch.long)
+    edge_attr = torch.tensor(e_attr, dtype=torch.float)
+
+    d = Data(
+        x=x,
+        edge_index=edge_index,
+        edge_attr=edge_attr,
+        y=torch.tensor([float(y)], dtype=torch.float),
+    )
+    d.smiles = [smiles]
+    if repr is not None:
+        d.repr = torch.tensor(repr, dtype=torch.float)  # [D2]
+    return d
+
+
+def build_pyg_dataset(samples, use_repr=False):
+    """
+    use_repr=True, use the foundation model's embeddings or fingerprints
+    """
+    data_list = []
+    for s in samples:
+        smi = s["smiles"]
+        y = s["y"]
+        fg = s.get("repr") if use_repr else None
+        if isinstance(fg, np.ndarray) and fg.ndim == 1:
+            repr = fg
+        else:
+            repr = None
+        data_list.append(smiles_to_pyg_data(smi, y, repr=repr))
+    return data_list
+
+
+def make_loaders(train_list, val_list, test_list, batch_size, seed):
+    train_set = RevIndexedDataset(train_list)
+    val_set = RevIndexedDataset(val_list)
+    test_set = RevIndexedDataset(test_list)
+
+    g = torch.Generator()
+    g.manual_seed(seed)
+    train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True, generator=g)
+    val_loader = DataLoader(val_set, batch_size=batch_size, shuffle=False)
+    test_loader = DataLoader(test_set, batch_size=batch_size, shuffle=False)
+    return train_loader, val_loader, test_loader
