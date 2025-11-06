@@ -95,7 +95,7 @@ def run_gp_active_learning(X_pool, y_pool, X_val, y_val,
             mu_best = np.min(y_train_al)
             ei_vals = expected_improvement_minimization(mu, sigma, mu_best, xi=0.01)
             order_rel = np.argsort(-ei_vals)
-        else:
+        elif strategy == 'random':
             order_rel = np.random.permutation(len(unlabeled_idx))
 
         pick_rel = order_rel[:min(n_batch, len(order_rel))]
