@@ -2,7 +2,7 @@ import random
 from typing import List, Dict, Any, Literal, Tuple
 import numpy as np
 import pandas as pd
-
+from sklearn.preprocessing import MinMaxScaler
 from rdkit import Chem, DataStructs
 from rdkit.Chem.Scaffolds import MurckoScaffold
 from rdkit.Chem import Descriptors, AllChem
@@ -83,7 +83,7 @@ def scaffold_balanced_split(
     return train_indices, val_indices
 
 
-def compute_rdkit_descriptors(smiles_list: List[str]) -> np.ndarray:
+def compute_rdkit_descriptors(smiles_list, scaler=None):
     descriptor_funcs = Descriptors._descList
     descriptor_names = [desc_name for desc_name, _ in descriptor_funcs]
     n_samples = len(smiles_list)
@@ -98,10 +98,18 @@ def compute_rdkit_descriptors(smiles_list: List[str]) -> np.ndarray:
 
     rdkit_df = pd.DataFrame(rdkit_descs, columns=descriptor_names)
     rdkit_df = rdkit_df.fillna(rdkit_df.mean())
-    return rdkit_df.values
+
+    # Normalization
+    if not scaler:
+        scaler = MinMaxScaler()
+        desc_scaled = scaler.fit_transform(rdkit_df.values)
+        return desc_scaled, scaler
+    else:
+        desc_scaled = scaler.transform(rdkit_df.values)
+        return desc_scaled
 
 
-def smiles_to_ecfp(smi: str, radius=2, n_bits=2048) -> np.ndarray:
+def compute_ecfp(smi: str, radius=2, n_bits=2048) -> np.ndarray:
     mol = Chem.MolFromSmiles(smi)
     if mol is None:
         return None
@@ -141,7 +149,8 @@ class MoleculeDatasetBuilder:
 
     def __init__(
         self,
-        representation: Literal["ecfp", "rdkit"] = "ecfp",
+        repr_1: Literal["ecfp", "rdkit", "unimol"] = "ecfp",
+        repr_2: str = None,
         split: Literal["scaffold", "random"] = "scaffold",
         val_ratio: float = 0.2,
         seed: int = 42,
@@ -154,7 +163,8 @@ class MoleculeDatasetBuilder:
         smiles_col: str = "Smiles",
         target_col: str = "MTB Standardized Residuals",
     ):
-        self.representation = representation
+        self.repr_1 = repr_1
+        self.repr_2 = repr_2
         self.split = split
         self.val_ratio = val_ratio
         self.seed = seed
@@ -204,28 +214,32 @@ class MoleculeDatasetBuilder:
         test_samples = load_csv(self.custom_test)
         return trainval_samples, test_samples
 
-    def _add_representation(self, samples):
-        if self.representation == "ecfp":
+    def _add_representation(self, samples, representation, scaler=None):
+        if representation == "ecfp":
             for item in samples:
-                item["repr"] = smiles_to_ecfp(item["smiles"])
-        elif self.representation == "rdkit":
+                item[representation] = compute_ecfp(item["smiles"])
+        elif representation == "rdkit":
             smiles_list = [item["smiles"] for item in samples]
-            rdkit_mat = compute_rdkit_descriptors(smiles_list)  # (N, D)
+            if not scaler:
+                rdkit_mat, scaler = compute_rdkit_descriptors(smiles_list)  # (N, D)
+                self.scaler = scaler
+            else:
+                rdkit_mat = compute_rdkit_descriptors(smiles_list, scaler=scaler)
             for item, vec in zip(samples, rdkit_mat):
-                item["repr"] = vec.astype(np.float32)
-        elif self.representation == "unimol":
+                item[representation] = vec.astype(np.float32)
+        elif representation == "unimol":
             smiles_list = [item["smiles"] for item in samples]
             clf = UniMolRepr(data_type='molecule',
                              remove_hs=False,
                              model_name='unimolv2',  # avaliable: unimolv1, unimolv2
-                             model_size='570m',  # work when model_name is unimolv2. avaliable: 84m, 164m, 310m, 570m, 1.1B.
+                             model_size='164m',  # work when model_name is unimolv2. avaliable: 84m, 164m, 310m, 570m, 1.1B.
                              )
             unimol_repr = clf.get_repr(smiles_list, return_atomic_reprs=True)
             cls_repr = unimol_repr['cls_repr']
             for item, vec in zip(samples, cls_repr):
-                item["repr"] = vec.astype(np.float32)
+                item[representation] = vec.astype(np.float32)
         else:
-            raise ValueError(f"Unknown representation: {self.representation}")
+            raise ValueError(f"Unknown representation: {representation}")
 
     def build(self):
         if not (self.custom_trainval and self.custom_test):  # moleculenet
@@ -250,16 +264,19 @@ class MoleculeDatasetBuilder:
         else:  # custom
             trainval_raw, test_raw = self._load_custom()
 
-        if self.representation in ["ecfp", "rdkit", "unimol"]:
-            self._add_representation(trainval_raw)
-            self._add_representation(test_raw)
+        if self.repr_1 in ["ecfp", "rdkit", "unimol"]:
+            self._add_representation(trainval_raw, self.repr_1)
+            self._add_representation(test_raw, self.repr_1, scaler=self.scaler)
+        if self.repr_2 in ["ecfp", "rdkit", "unimol"]:
+            self._add_representation(trainval_raw, self.repr_2)
+            self._add_representation(test_raw, self.repr_2, scaler=self.scaler)
 
         return trainval_raw, test_raw
 
 
 if __name__ == "__main__":
     builder = MoleculeDatasetBuilder(
-        representation="rdkit",
+        repr_1="rdkit",
         custom_trainval="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/train_scaffold_split.csv",
         custom_test="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/test_scaffold_split.csv",
     )
@@ -268,7 +285,7 @@ if __name__ == "__main__":
     print(f"Example trainval sample: {trainval_set[0]}")
 
     # builder = MoleculeDatasetBuilder(
-    #     representation="rdkit",
+    #     repr_1="rdkit",
     #     split="scaffold",
     #     val_ratio=0.2,
     #     seed=42,

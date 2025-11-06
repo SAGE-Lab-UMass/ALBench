@@ -3,11 +3,10 @@ import sys
 import argparse
 import json
 import pickle
-from sklearn.model_selection import train_test_split
 
 from model.AL_pipeline import run_gp_active_learning
 from data_tools.dataset import MoleculeDatasetBuilder, split_train_val
-from utils.helpers import set_seed, get_Xy, summarize_single_history
+from utils.helpers import set_seed, get_Xy, get_fuse_Xy, summarize_single_history
 from utils.GNN_utils import build_pyg_dataset
 from model.GNN_pipeline import run_GNN
 
@@ -15,8 +14,8 @@ from model.GNN_pipeline import run_GNN
 parser = argparse.ArgumentParser(description="Run repeated active learning experiments.")
 parser.add_argument("--dataset", type=str, default="permeability",
                     help="dataset name")
-parser.add_argument("--representation", type=str, default="ecfp")
-parser.add_argument("--GNN", type=str, default="Chemprop")
+parser.add_argument("--repr_1", type=str, default="ecfp")
+parser.add_argument("--repr_2", type=str, default=None)
 parser.add_argument("--model_type", type=str, default="rf", choices=["rf", "gp"],
                     help="base regressor type")
 parser.add_argument("--uq", type=str, default="PI",
@@ -32,10 +31,10 @@ parser.add_argument("--batch_size", type=int, default=50,
                     help="active learning batch size")
 args = parser.parse_args()
 
-if args.representation == "GNN":
-    exp_name = f"{args.dataset}_{args.GNN}_{args.uq}"
-else:
-    exp_name = f"{args.dataset}_{args.representation}_{args.uq}"
+if args.repr_1 and args.repr_2:
+    exp_name = f"{args.dataset}_{args.repr_1}_{args.repr_2}_{args.uq}"
+elif args.repr_1 and not args.repr_2:
+    exp_name = f"{args.dataset}_{args.repr_1}_{args.uq}"
 
 save_path = os.path.join("./results", exp_name)
 os.makedirs(save_path, exist_ok=True)
@@ -54,13 +53,15 @@ for r in range(args.repeats):
     if r == 0:
         if args.dataset == "permeability":
             builder = MoleculeDatasetBuilder(
-                representation=args.representation,
+                repr_1=args.repr_1,
+                repr_2=args.repr_2,
                 custom_trainval="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/train_scaffold_split.csv",
                 custom_test="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/test_scaffold_split.csv",
             )
         else:
             builder = MoleculeDatasetBuilder(
-                representation=args.representation,
+                repr_1=args.repr_1,
+                repr_2=args.repr_2,
                 split="scaffold",
                 val_ratio=0.2,
                 seed=42,  # Fix the test set split
@@ -83,15 +84,15 @@ for r in range(args.repeats):
             seed=seed,
         )
 
-    if args.representation in ["ecfp", "rdkit", "unimol"]:
-        X_pool, y_pool = get_Xy(train_set)
-        X_val, y_val = get_Xy(val_set)
-        X_test, y_test = get_Xy(test_set)
-    elif args.representation == "GNN":
+    if args.repr_1 in ["ecfp", "rdkit", "unimol"] and not args.repr_2:
+        X_pool, y_pool = get_Xy(train_set, args.repr_1)
+        X_val, y_val = get_Xy(val_set, args.repr_1)
+        X_test, y_test = get_Xy(test_set, args.repr_1)
+    elif args.repr_1 in ["Chemprop", "AttentiveFP"] and not args.repr_2:
         if r == 0:
-            train_list = build_pyg_dataset(train_set, use_repr=False)
-            val_list = build_pyg_dataset(val_set, use_repr=False)
-            test_list = build_pyg_dataset(test_set, use_repr=False)
+            train_list = build_pyg_dataset(train_set)
+            val_list = build_pyg_dataset(val_set)
+            test_list = build_pyg_dataset(test_set)
             pickle.dump(train_list, open(os.path.join(save_path, "train_graphs.pkl"), "wb"))
             pickle.dump(val_list, open(os.path.join(save_path, "val_graphs.pkl"), "wb"))
             pickle.dump(test_list, open(os.path.join(save_path, "test_graphs.pkl"), "wb"))
@@ -99,17 +100,50 @@ for r in range(args.repeats):
             train_list = pickle.load(open(os.path.join(save_path, "train_graphs.pkl"), "rb"))
             val_list = pickle.load(open(os.path.join(save_path, "val_graphs.pkl"), "rb"))
             test_list = pickle.load(open(os.path.join(save_path, "test_graphs.pkl"), "rb"))
-
         sys.stdout.flush()
         X_pool, y_pool, X_val, y_val, X_test, y_test = run_GNN(
             train_list, val_list, test_list,
             save_dir=save_path,
-            GNN=args.GNN,
+            GNN=args.repr_1,
             epochs=50,
             batch_size=50,
             seed=seed,
-            fuse_repr=False,
         )
+    elif args.repr_1 in ["ecfp", "rdkit", "unimol"] and args.repr_2 in ["ecfp", "rdkit", "unimol"]:
+        # Fuse FM + fixed representations
+        X_pool, y_pool = get_fuse_Xy(train_set, args.repr_1, args.repr_2)
+        X_val, y_val = get_fuse_Xy(val_set, args.repr_1, args.repr_2)
+        X_test, y_test = get_fuse_Xy(test_set, args.repr_1, args.repr_2)
+    elif (args.repr_1 in ["ecfp", "rdkit", "unimol"] and args.repr_2 in ["Chemprop", "AttentiveFP"]) or \
+         (args.repr_2 in ["ecfp", "rdkit", "unimol"] and args.repr_1 in ["Chemprop", "AttentiveFP"]):
+        # Fuse fixed + GNN | FM + GNN
+        gnn_repr = args.repr_1 if args.repr_1 in ["Chemprop","AttentiveFP"] else args.repr_2
+        sec_repr = args.repr_2 if gnn_repr == args.repr_1 else args.repr_1
+
+        if r == 0:
+            train_list = build_pyg_dataset(train_set, sec_repr)
+            val_list = build_pyg_dataset(val_set, sec_repr)
+            test_list = build_pyg_dataset(test_set, sec_repr)
+            pickle.dump(train_list, open(os.path.join(save_path, "train_graphs.pkl"), "wb"))
+            pickle.dump(val_list, open(os.path.join(save_path, "val_graphs.pkl"), "wb"))
+            pickle.dump(test_list, open(os.path.join(save_path, "test_graphs.pkl"), "wb"))
+        else:
+            train_list = pickle.load(open(os.path.join(save_path, "train_graphs.pkl"), "rb"))
+            val_list = pickle.load(open(os.path.join(save_path, "val_graphs.pkl"), "rb"))
+            test_list = pickle.load(open(os.path.join(save_path, "test_graphs.pkl"), "rb"))
+        sys.stdout.flush()
+        X_pool, y_pool, X_val, y_val, X_test, y_test = run_GNN(
+            train_list, val_list, test_list,
+            save_dir=save_path,
+            GNN=gnn_repr,
+            epochs=50,
+            batch_size=50,
+            seed=seed,
+            sec_repr=sec_repr,
+        )
+
+    if r == 0:
+        print("Data representation shape:", X_pool.shape)
 
     history = run_gp_active_learning(X_pool, y_pool, X_val, y_val,
                                      X_test, y_test, seed,

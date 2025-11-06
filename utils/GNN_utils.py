@@ -361,11 +361,11 @@ def smiles_to_pyg_data(smiles, y, repr=None):
     )
     d.smiles = [smiles]
     if repr is not None:
-        d.repr = torch.tensor(repr, dtype=torch.float)  # [D2]
+        d.sec_repr = torch.tensor(repr, dtype=torch.float).unsqueeze(0)  # [1, D2]
     return d
 
 
-def build_pyg_dataset(samples, use_repr=False):
+def build_pyg_dataset(samples, sec_repr=None):
     """
     use_repr=True, use the foundation model's embeddings or fingerprints
     """
@@ -373,7 +373,7 @@ def build_pyg_dataset(samples, use_repr=False):
     for s in samples:
         smi = s["smiles"]
         y = s["y"]
-        fg = s.get("repr") if use_repr else None
+        fg = s.get(sec_repr) if sec_repr else None
         if isinstance(fg, np.ndarray) and fg.ndim == 1:
             repr = fg
         else:

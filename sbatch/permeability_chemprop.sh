@@ -8,19 +8,17 @@
 #SBATCH --mem=80000           # Requested Memory
 #SBATCH -p superpod-a100   # Partition
 #SBATCH -t 4:00:00              # Job time limit
-#SBATCH -o ./sbatch_logs/slurm-train_chemprop-%j.out       # %j = job ID
+#SBATCH -o ./sbatch_logs/slurm-permeability_chemprop-%j.out       # %j = job ID
 
 # Change to the directory where the code is located
 cd /work/pi_annagreen_umass_edu/shiyun/ALBench/
 
 # Activate the conda environment
 eval "$(conda shell.bash hook)"
-# conda activate permeability_torch
 conda activate GNN
 
 python -m script.train --dataset permeability \
-                       --representation GNN \
-                       --GNN Chemprop \
+                       --repr_1 Chemprop \
                        --model_type gp \
                        --uq EI \
                        --repeats 10 \

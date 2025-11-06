@@ -16,9 +16,25 @@ def set_seed(seed):
     torch.use_deterministic_algorithms(True)
 
 
-def get_Xy(sample_list):
-    X = np.stack([s["repr"] for s in sample_list], axis=0)
+def get_Xy(sample_list, representation):
+    X = np.stack([s[representation] for s in sample_list], axis=0)
     y = np.array([s["y"] for s in sample_list], dtype=float)
+    return X, y
+
+
+def get_fuse_Xy(sample_list, repr_1, repr_2):
+    """
+    X = concat([sample[repr_1], sample[repr_2]], axis=1), y = sample['y']
+    """
+    if any(repr_k not in sample_list[0] for repr_k in [repr_1, repr_2]):
+        missing = [k for k in [repr_1, repr_2] if k not in sample_list[0]]
+        raise KeyError(f"Missing representations in samples: {missing}. "
+                       "Make sure dataset builder added them.")
+
+    X1 = np.stack([s[repr_1] for s in sample_list], axis=0)
+    X2 = np.stack([s[repr_2] for s in sample_list], axis=0)
+    X  = np.concatenate([X1, X2], axis=1)
+    y  = np.array([s["y"] for s in sample_list], dtype=float)
     return X, y
 
 

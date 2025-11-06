@@ -1,34 +1,49 @@
-# Current experimental design issues
+# Current experimental design
 
-1. In short, **the test set wasn't held out, there's a potential data leakage issue**. We used `X_tr, X_te, y_tr, y_te = train_test_split(X, y, train_size=500, random_state=seed)` to get 500 training samples to do cross-validation hyperparameter selection for a model. But subsequently, we used ` pool_idx, test_idx = train_test_split(all_idx, test_size=0.2, random_state=42)` to split the training pool and test set, the test set here may have been selected in the 500 training samples in the previous hyperparameter selection.
-
-2. The bottleneck of the long execution time is due to the cross-validation and GP model itself.
-
-3. A better training framework needs to be designed. My current thought is:
+1. Training framework:
     ```python
     # Hold out the test set first
-    train_set, test_set = load_data(dataset, representation, split_type)
+    builder = MoleculeDatasetBuilder(
+                repr_1=args.repr_1,  # ecfp, rdkit, unimol, pending unimol_ft
+                repr_2=args.repr_2,  # Default=None
+                split="scaffold",
+                val_ratio=0.2,
+                seed=42,  # Fix the test set split
+                molnet_name=args.dataset,
+            )
+    trainval_set, test_set = builder.build()
 
-    # K-fold repetition
-    # For fold in train_set:
-    #   Search hyperparameter grid on D_tr, evaluate on D_val
-    #   Get the best model
-    #   Active learning on D_tr
-    #   Test on the held-out test set
-
+    # repetition
     results = []
-    for k in fold:
-        train, val = split(train_set)
-        best_model = search_random_hyperparameter(train, val, grid)
-        pipeline = ActiveLearningPipeline(best_model,
-                                          acq_func,
-                                          ...
+    for r in range(args.repeats):
+        seed = args.seed + r
+
+        train_set, val_set = split_train_val(
+            trainval_set,
+            split="scaffold",
+            val_ratio=0.2,
+            seed=seed,
         )
-        history = run_pipeline(pipeline,
-                               train,  # Active learning
-                               test_set,  # Evaluation
-                               ...
-        )
+
+        """
+        Code block to return X_pool, y_pool, X_val, y_val, X_test, y_test
+        Only repr_1:
+            fixed representations (Fixed)
+            pre-trained foundation model's embedding (FM)
+            GNN embedding (GNN)
+        repr_1 and repr_2:
+            FM + Fixed
+            GNN + Fixed
+            GNN + FM
+        """
+
+        history = run_gp_active_learning(X_pool, y_pool, X_val, y_val,
+                                         X_test, y_test, seed,
+                                         strategy=args.uq,
+                                         n_initial=args.init_train_size,
+                                         n_iterations=args.iteration,
+                                         n_batch=args.batch_size)
+        summarize_single_history(history)
 
         results.append({
             "fold": k,
@@ -37,3 +52,16 @@
             "history": history,
         })
     ```
+
+2. To-do 1: add retrieval metrics:
+    - Retrieval rate: given the batch size $N$ in each round of AL, and the top-$K$ compounds related to the property ($N \geq K$)
+    
+        $Rtr = \frac{k}{N}$,
+
+        where $k$ is the acquired amount of compounds from the top-$K$ compounds.
+
+    - Enrichment Factor ($EF$):
+
+        $EF = \frac{Rtr_{AL}}{Rtr_{Random}}$
+
+3. To-do 2: a foundation model fine-tuning pipeline with LoRA.

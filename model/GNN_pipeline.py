@@ -47,7 +47,7 @@ def test(model, loader, mine=None, combined_weight=None):
 
 
 @torch.no_grad()
-def get_representations(model, loader, scaler=None, fusion=False):
+def get_representations(model, loader, scaler=None, sec_repr=None):
     model.eval()
     smiles_list = []
     embeddings = []
@@ -68,8 +68,8 @@ def get_representations(model, loader, scaler=None, fusion=False):
         y_list.append(y_batch.reshape(-1))
 
         # (optional) get descriptor vector for fusion
-        if (fusion and hasattr(data, 'repr')):
-            desc = data.repr.cpu().numpy()  # shape: (B, D2)
+        if sec_repr:
+            desc = data.sec_repr.cpu().numpy()  # shape: (B, D2)
             repr_list.append(desc)
 
         # Assumes `data.smiles` is a list of SMILES strings of length batch_size
@@ -80,7 +80,7 @@ def get_representations(model, loader, scaler=None, fusion=False):
     X = np.concatenate(embeddings)  # shape: (N, emb_dim)
     y = np.concatenate(y_list)  # shape: (N,)
 
-    if fusion:
+    if sec_repr:
         X_repr = np.concatenate(repr_list)  # (N, D2)
         X = np.concatenate([X, X_repr], axis=1)
 
@@ -89,7 +89,7 @@ def get_representations(model, loader, scaler=None, fusion=False):
 
 def run_GNN(train_list, val_list, test_list, save_dir,
             GNN="Chemprop", epochs=50, batch_size=50,
-            seed=42, fuse_repr=False):
+            seed=42, sec_repr=None):
 
     feat_scaler = FeatureScaler(targets=['x', 'edge_attr'])
     train_list = feat_scaler.fit_transform(train_list)
@@ -153,8 +153,8 @@ def run_GNN(train_list, val_list, test_list, save_dir,
     # Load the best model for final evaluation
     model.load_state_dict(torch.load(os.path.join(save_dir, 'best_GNN.pt')))
 
-    X_pool, y_pool = get_representations(model, train_loader, scaler=tgt_scaler, fusion=fuse_repr)
-    X_val, y_val = get_representations(model, val_loader,  scaler=tgt_scaler, fusion=fuse_repr)
-    X_test, y_test = get_representations(model, test_loader, scaler=tgt_scaler, fusion=fuse_repr)
+    X_pool, y_pool = get_representations(model, train_loader, scaler=tgt_scaler, sec_repr=sec_repr)
+    X_val, y_val = get_representations(model, val_loader,  scaler=tgt_scaler, sec_repr=sec_repr)
+    X_test, y_test = get_representations(model, test_loader, scaler=tgt_scaler, sec_repr=sec_repr)
 
     return X_pool, y_pool, X_val, y_val, X_test, y_test
