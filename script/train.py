@@ -161,6 +161,7 @@ for r in range(args.repeats):
             "R2_val": h["R2_val"],
             "RMSE_test": h["RMSE_test"],
             "R2_test": h["R2_test"],
+            "retrieval_rate": h["retrieval_rate"],
         }
         for h in history
     ]

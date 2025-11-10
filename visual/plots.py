@@ -1,39 +1,130 @@
+import json
+from pathlib import Path
+from typing import List, Optional
+import numpy as np
 import matplotlib.pyplot as plt
 
 
-def plot_r2_by_family_with_baseline(df, prefix, title, outfile, baseline_r2=None, baseline_label=None):
-    """
-    df: DataFrame with columns ['exp','round','R2']
-    prefix: 'GP_' or 'RF_'
-    baseline_r2: float or None; if provided, draws a horizontal line
-    baseline_label: optional legend label for the baseline line
-    """
-    sub = df[df["exp"].str.startswith(prefix)].copy()
-    if sub.empty:
-        print(f"No experiments found for prefix {prefix}")
-        return
+def _infer_label_from_path(p: Path) -> str:
+    """Prioritize parent directory name; otherwise use file stem."""
+    if p.parent.name and p.parent.name != ".":
+        return p.parent.name
+    return p.stem
 
-    # Sort for consistent lines
-    sub = sub.sort_values(["exp", "round"])
 
-    plt.figure(figsize=(7.5, 5))
-    for name, grp in sub.groupby("exp"):
-        g = grp.dropna(subset=["R2"])
-        if g.empty:
+def _aggregate_one_file(file_path: Path, metric_key: str):
+    """
+    Read a single results.json file and aggregate by round:
+      - x: data volume (mean of n_labeled for the same round)
+      - y: mean of the metric
+      - y_std: std of the metric
+    """
+    with open(file_path, "r") as f:
+        all_runs = json.load(f)
+
+    # Find the maximum number of rounds across all runs to support variable-length rounds
+    max_round = 0
+    for run in all_runs:
+        max_round = max(max_round, len(run["results"]))
+
+    xs, ys, ys_std, ns = [], [], [], []
+
+    for r in range(1, max_round + 1):
+        n_labeled_vals = []
+        metric_vals = []
+        for run in all_runs:
+            results = run["results"]
+            if len(results) >= r:
+                h = results[r - 1]  # 0-based index for round r
+                key = metric_key
+                if key is None:
+                    continue
+                if "n_labeled" in h and key in h:
+                    n_labeled_vals.append(h["n_labeled"])
+                    metric_vals.append(h[key])
+
+        if len(metric_vals) == 0:
             continue
-        plt.plot(g["round"], g["R2"], marker="o", linewidth=2, alpha=0.9, label=name)
 
-    # Baseline (horizontal line)
-    if baseline_r2 is not None:
-        label = baseline_label if baseline_label is not None else f"Baseline (R²={baseline_r2:.3f})"
-        plt.axhline(y=baseline_r2, linestyle="--", linewidth=2, alpha=0.9, label=label)
+        xs.append(float(np.mean(n_labeled_vals)))  # data volume (mean n_labeled)
+        ys.append(float(np.mean(metric_vals)))  # mean metric
+        ys_std.append(float(np.std(metric_vals)))  # std of metric
+        ns.append(len(metric_vals))  # number of repeats for this point
 
+    xs = np.array(xs)
+    ys = np.array(ys)
+    ys_std = np.array(ys_std)
+    ns = np.array(ns, dtype=int)
+
+    order = np.argsort(xs)
+    return xs[order], ys[order], ys_std[order], ns[order]
+
+
+def visualize_al_curves(
+    result_files: List[str],
+    metric_key: str,
+    labels: Optional[List[str]] = None,
+    title: Optional[str] = None,
+    xlabel: str = "Labeled data volume",
+    ylabel: Optional[str] = None,
+    save_path: Optional[str] = None,
+):
+    """
+    Read multiple results.json files and plot Active Learning curves (mean±std) on the same figure.
+
+    Returns
+    -------
+    aggregates : List[dict], each containing aggregated data (x, mean, std, n_repeats_per_point) for that file.
+    """
+    plt.figure(figsize=(7, 5))
+    if ylabel is None:
+        ylabel = metric_key
+
+    aggregates = []
+    for i, rf in enumerate(result_files):
+        p = Path(rf)
+        x, y, ystd, npts = _aggregate_one_file(p, metric_key)
+        aggregates.append({"file": str(p), "x": x, "mean": y, "std": ystd, "n": npts})
+
+        if labels is not None and i < len(labels):
+            name = labels[i]
+        else:
+            name = _infer_label_from_path(p)
+
+        plt.plot(x, y, label=name)
+        plt.fill_between(x, y - ystd, y + ystd, alpha=0.3)
+
+    plt.xlabel(xlabel)
+    plt.ylabel(ylabel)
     plt.title(title)
-    plt.xlabel("Round")
-    plt.ylabel("R²")
-    plt.grid(True, linestyle="--", alpha=0.4)
-    plt.legend(title="Experiment", loc="best", frameon=True)
-    plt.tight_layout()
-    plt.savefig(outfile, dpi=150)
-    plt.show()
-    print(f"Saved figure to: {outfile}")
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+
+    if save_path is not None:
+        Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(save_path, bbox_inches="tight")
+        plt.close()
+    else:
+        plt.show()
+
+    return aggregates
+
+
+if __name__ == "__main__":
+    result_files = [
+        "./results/permeability_unimol_EI/results.json",
+        "./results/permeability_ecfp_EI/results.json",
+        "./results/permeability_unimol_ecfp_EI/results.json",
+        "./results/permeability_Chemprop_EI/results.json",
+        "./results/permeability_Chemprop_rdkit_EI/results.json",
+    ]
+    labels = ["UniMol+EI", "ECFP+EI", "UniMol+ECFP+EI", "Chemprop+EI", "Chemprop+RDKit+EI"]
+    visualize_al_curves(
+        result_files=result_files,
+        metric_key="R2_test",  # RMSE_test, retrieval_rate
+        labels=labels,
+        title="Active Learning Curves on Permeability Dataset",
+        xlabel="Number of Labeled Samples",
+        ylabel="Test $R^2$",
+        save_path="./plots/al_curves_permeability.pdf",
+    )
