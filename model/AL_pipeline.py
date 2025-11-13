@@ -53,7 +53,8 @@ def retrieval_rate(gp_model, X_test, y_test,
     """
     # Top-K X_test
     K = min(k_top, len(y_test))
-    topk_idx = np.argsort(y_test)[::-1][:K]  # Descending order
+    # topk_idx = np.argsort(y_test)[::-1][:K]  # Descending order
+    topk_idx = np.argsort(y_test)[:K]  # Ascending order
     topk_set = set(topk_idx.tolist())
 
     if strategy == 'EI':

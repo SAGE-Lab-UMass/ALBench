@@ -176,6 +176,8 @@ class MoleculeDatasetBuilder:
         self.smiles_col = smiles_col
         self.target_col = target_col
 
+        self.scaler = None  # for rdkit descriptor normalization
+
     def _load_moleculenet(self):
         dataset = MoleculeNet(self.molnet_root, self.molnet_name)
 
@@ -235,8 +237,12 @@ class MoleculeDatasetBuilder:
                              model_size='164m',  # work when model_name is unimolv2. avaliable: 84m, 164m, 310m, 570m, 1.1B.
                              )
             unimol_repr = clf.get_repr(smiles_list, return_atomic_reprs=True)
-            cls_repr = unimol_repr['cls_repr']
-            for item, vec in zip(samples, cls_repr):
+            # cls_repr = unimol_repr['cls_repr']
+            # for item, vec in zip(samples, cls_repr):
+            atoms_repr = unimol_repr['atomic_reprs']  # list of N * (num_atoms, D)
+            atom_repr = [np.mean(arr, axis=0) for arr in atoms_repr]  # (N, D)
+
+            for item, vec in zip(samples, atom_repr):
                 item[representation] = vec.astype(np.float32)
         else:
             raise ValueError(f"Unknown representation: {representation}")
@@ -303,6 +309,6 @@ Example trainval sample:
 {
  'smiles': 'O=C1NC(CCC1(CC)C2=CC=C(N=[N+]=[N-])C=C2)=O',
  'y': -0.4199528354619971,
- 'repr': array([ 1.2154893e+01,  1.2154893e+01, ...])
+ 'repr': array([ 6.29010856e-01, 7.48740673e-01, ...])
 }
 """

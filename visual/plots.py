@@ -111,14 +111,33 @@ def visualize_al_curves(
 
 
 if __name__ == "__main__":
+    # result_files = [
+    #     "./results/permeability_ecfp_EI/results.json",
+    #     "./results/permeability_rdkit_EI/results.json",
+    #     "./results/permeability_unimol_EI/results.json",
+    #     "./results/permeability_unimol_ecfp_EI/results.json",
+    # ]
+    # labels = ["ECFP+EI", "RDKit+EI", "UniMol+EI", "UniMol+ECFP+EI"]
+
     result_files = [
         "./results/permeability_unimol_EI/results.json",
         "./results/permeability_ecfp_EI/results.json",
+        "./results/permeability_rdkit_EI/results.json",
         "./results/permeability_unimol_ecfp_EI/results.json",
         "./results/permeability_Chemprop_EI/results.json",
         "./results/permeability_Chemprop_rdkit_EI/results.json",
     ]
-    labels = ["UniMol+EI", "ECFP+EI", "UniMol+ECFP+EI", "Chemprop+EI", "Chemprop+RDKit+EI"]
+    labels = ["UniMol+EI", "ECFP+EI", "RDKit+EI", "UniMol+ECFP+EI", "Chemprop+EI", "Chemprop+RDKit+EI"]
+    
+    # result_files = [
+    #     "./results/Lipo_Chemprop_EI/results.json",
+    #     "./results/Lipo_AttentiveFP_EI/results.json",
+    #     "./results/Lipo_Chemprop_ecfp_EI/results.json",
+    #     "./results/Lipo_AttentiveFP_ecfp_EI/results.json",
+    #     "./results/Lipo_Chemprop_rdkit_EI/results.json",
+    #     "./results/Lipo_AttentiveFP_rdkit_EI/results.json",
+    # ]
+    # labels = ["Chemprop+EI", "AttentiveFP+EI", "Chemprop+ECFP+EI", "AttentiveFP+ECFP+EI", "Chemprop+RDKit+EI", "AttentiveFP+RDKit+EI"]
     visualize_al_curves(
         result_files=result_files,
         metric_key="R2_test",  # RMSE_test, retrieval_rate
@@ -126,5 +145,5 @@ if __name__ == "__main__":
         title="Active Learning Curves on Permeability Dataset",
         xlabel="Number of Labeled Samples",
         ylabel="Test $R^2$",
-        save_path="./plots/al_curves_permeability.pdf",
+        save_path="./plots/permeability_R2.pdf",
     )

@@ -53,7 +53,11 @@
         })
     ```
 
-2. To-do 1: add retrieval metrics:
+2. Retrieval metrics:
+    - Rank the property labels of the test set (ascending order for permeability, from more permeable to less permeable).
+
+    - In each round of AL, use the trained model and the same acquisition function to retrieve samples from the test set, compute how many retrieved samples appearing in the top-$K$ ranked samples.
+    
     - Retrieval rate: given the batch size $N$ in each round of AL, and the top-$K$ compounds related to the property ($N \geq K$)
     
         $Rtr = \frac{k}{N}$,
@@ -64,4 +68,15 @@
 
         $EF = \frac{Rtr_{AL}}{Rtr_{Random}}$
 
-3. To-do 2: a foundation model fine-tuning pipeline with LoRA.
+3. GNN with AL
+    - The current issue of GNN is that GNN embeddings always give a very high and stable performance in the AL process, which is because of the experimental design:
+        - In each repetition, we split train and val sets, use the whole train set to train the GNN model.
+        - Then we use the best GNN to generate embeddings for train, val, and test sets, use them as inputs for AL pipeline.
+        - The AL process starts with an initial training set, which is only a part of the whole training set that used to train the GNN.
+
+    - The problem is that we used the whole AL "pool" to train the GNN, so the model has seen all the samples in the pool, and it will encode some "remaining pool" information into the initial AL training set embeddings. It's a potential data leakage for AL.
+
+    - Redesign this experiment:
+        - Train the GNN in each round of AL by using the sampled subset.
+
+4. Probably only using the initial training set to fine-tune foundation models.
