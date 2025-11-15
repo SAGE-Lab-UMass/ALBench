@@ -76,7 +76,10 @@
 
     - The problem is that we used the whole AL "pool" to train the GNN, so the model has seen all the samples in the pool, and it will encode some "remaining pool" information into the initial AL training set embeddings. It's a potential data leakage for AL.
 
+    - Essentially, all the samples we acquired from the AL pool are unlabeled. We select them and then request label. Thus, letting the GNN encoder see the pool with label is a data leakage.
+
     - Redesign this experiment:
         - Train the GNN in each round of AL by using the sampled subset.
+        - Now the initial sampling requires representations to do Kmeans clustering, which is not suitable for training GNN in each round, as an untrained GNN cannot generate embedding to do so. So I'll just randomly sample some training data for GNN's initial set.
 
 4. Probably only using the initial training set to fine-tune foundation models.
