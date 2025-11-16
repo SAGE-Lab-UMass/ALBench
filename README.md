@@ -1,3 +1,13 @@
+# Conda Env
+
+Install dependencies for replication.
+
+```bash
+conda env create -f environment.yml
+conda activate GNN
+pip install -r requirements.txt
+```
+
 # Current experimental design
 
 1. Training framework:
