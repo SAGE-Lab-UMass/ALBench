@@ -85,7 +85,7 @@ for r in range(args.repeats):
         )
 
     if args.repr_1 in ["ecfp", "rdkit", "unimol"] and not args.repr_2:
-        X_pool, y_pool = get_Xy(train_set, args.repr_1)
+        X_pool, y_pool, smiles_pool = get_Xy(train_set, args.repr_1, return_smiles=True)
         X_val, y_val = get_Xy(val_set, args.repr_1)
         X_test, y_test = get_Xy(test_set, args.repr_1)
     elif args.repr_1 in ["Chemprop", "AttentiveFP"] and not args.repr_2:
@@ -111,7 +111,7 @@ for r in range(args.repeats):
         )
     elif args.repr_1 in ["ecfp", "rdkit", "unimol"] and args.repr_2 in ["ecfp", "rdkit", "unimol"]:
         # Fuse FM + fixed representations
-        X_pool, y_pool = get_fuse_Xy(train_set, args.repr_1, args.repr_2)
+        X_pool, y_pool, smiles_pool = get_fuse_Xy(train_set, args.repr_1, args.repr_2, return_smiles=True)
         X_val, y_val = get_fuse_Xy(val_set, args.repr_1, args.repr_2)
         X_test, y_test = get_fuse_Xy(test_set, args.repr_1, args.repr_2)
     elif (args.repr_1 in ["ecfp", "rdkit", "unimol"] and args.repr_2 in ["Chemprop", "AttentiveFP"]) or \
@@ -146,12 +146,13 @@ for r in range(args.repeats):
         print("Data representation shape:", X_pool.shape)
 
     history = run_gp_active_learning(X_pool, y_pool, X_val, y_val,
-                                     X_test, y_test, seed,
+                                     X_test, y_test, smiles_pool,
+                                     seed,
                                      strategy=args.uq,
                                      n_initial=args.init_train_size,
                                      n_iterations=args.iteration,
                                      n_batch=args.batch_size)
-    summarize_single_history(history)
+    summarize_single_history(history)  # Print summary
 
     history_records = [
         {
@@ -161,7 +162,9 @@ for r in range(args.repeats):
             "R2_val": h["R2_val"],
             "RMSE_test": h["RMSE_test"],
             "R2_test": h["R2_test"],
-            "retrieval_rate": h["retrieval_rate"],
+            "retrieval_rate_test": h["retrieval_rate_test"],
+            "top_retrieval": h["top_retrieval"],
+            "scaffold_retrieval": h["scaffold_retrieval"],
         }
         for h in history
     ]
