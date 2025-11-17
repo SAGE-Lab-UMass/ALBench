@@ -9,7 +9,7 @@ from rdkit.Chem import Descriptors, AllChem
 from torch_geometric.datasets import MoleculeNet
 
 from unimol_tools import UniMolRepr
-
+ 
 
 def get_scaffold(smiles: str):
     mol = Chem.MolFromSmiles(smiles)
