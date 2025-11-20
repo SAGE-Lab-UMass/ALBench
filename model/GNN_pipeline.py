@@ -160,17 +160,17 @@ def run_GNN(train_list, val_list, test_list, save_dir,
     return X_pool, y_pool, X_val, y_val, X_test, y_test
 
 
-def run_GNN_on_init(train_list, val_list, test_list,
-                    init_idx, save_dir,
-                    GNN="Chemprop", epochs=50, batch_size=50,
-                    seed=42, sec_repr=None):
+def run_GNN_on_round(train_list, val_list, test_list,
+                     labeled_idx, save_dir,
+                     GNN="Chemprop", epochs=50, batch_size=50,
+                     seed=42, sec_repr=None):
     """
-    Only use train_list[init_idx] as the training data for GNN
+    Only use train_list[labeled_idx] as the training data for GNN
     Infer train/val/test representations afterwards
     """
+    labeled_list = [train_list[i] for i in labeled_idx]
 
     feat_scaler = FeatureScaler(targets=['x', 'edge_attr'])
-    labeled_list = [train_list[i] for i in init_idx]
     labeled_list = feat_scaler.fit_transform(labeled_list)
     train_list = feat_scaler.transform(train_list)
     val_list = feat_scaler.transform(val_list)

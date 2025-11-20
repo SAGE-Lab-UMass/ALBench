@@ -56,9 +56,9 @@ def summarize_single_history(history):
     val_r2 = np.array([h["R2_val"] for h in history])
     test_rmse = np.array([h["RMSE_test"] for h in history])
     test_r2 = np.array([h["R2_test"] for h in history])
-    retrieval_rate_test = np.array([h["retrieval_rate_test"] for h in history])
-    top_retrieval = np.array([h["top_retrieval"] for h in history])
-    scaffold_retrieval = np.array([h["scaffold_retrieval"] for h in history])
+    retrieval_rate_test = np.array([h["retrieval_rate_test"] for h in history]) if "retrieval_rate_test" in history[0] else np.array([0.0 for _ in history])
+    top_retrieval = np.array([h["top_retrieval"] for h in history]) if "top_retrieval" in history[0] else np.array([0.0 for _ in history])
+    scaffold_retrieval = np.array([h["scaffold_retrieval"] for h in history]) if "scaffold_retrieval" in history[0] else np.array([0.0 for _ in history])
 
     summary = {
         # val

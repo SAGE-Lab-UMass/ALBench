@@ -5,7 +5,7 @@ import json
 import pickle
 import pandas as pd
 
-from model.AL_pipeline import run_gp_active_learning, run_GNN_gp_active_learning
+from model.AL_pipeline import run_gp_active_learning, run_GNN_gp_active_learning, run_gp_once
 from data_tools.dataset import MoleculeDatasetBuilder, split_train_val
 from utils.helpers import set_seed, get_Xy, get_fuse_Xy, summarize_single_history
 from utils.GNN_utils import build_pyg_dataset
@@ -17,10 +17,10 @@ parser.add_argument("--dataset", type=str, default="permeability",
                     help="dataset name")
 parser.add_argument("--repr_1", type=str, default="ecfp")
 parser.add_argument("--repr_2", type=str, default=None)
-parser.add_argument("--model_type", type=str, default="rf", choices=["rf", "gp"],
+parser.add_argument("--model_type", type=str, default="gp", choices=["rf", "gp"],
                     help="base regressor type")
-parser.add_argument("--uq", type=str, default="PI",
-                    help="acquisition function, PI / EI / UCB / random")
+parser.add_argument("--uq", type=str, default=None,
+                    help="acquisition function, random / greedy / UCB / EI. None for baseline")
 parser.add_argument("--repeats", type=int, default=10,
                     help="independent experiment repeats")
 parser.add_argument("--seed", type=int, default=42)
@@ -108,18 +108,28 @@ for r in range(args.repeats):
             val_list = pickle.load(open(os.path.join(save_path, "val_graphs.pkl"), "rb"))
             test_list = pickle.load(open(os.path.join(save_path, "test_graphs.pkl"), "rb"))
         sys.stdout.flush()
-        gnn_history = run_GNN_gp_active_learning(
-            train_list, val_list, test_list,
-            smiles_pool=pd.Series([s["smiles"] for s in train_set]),
-            save_dir=save_path,
-            GNN=args.repr_1,
-            epochs=50, batch_size=50,
-            seed=seed,
-            strategy=args.uq,
-            n_initial=args.init_train_size,
-            n_iterations=args.iteration,
-            n_batch=args.batch_size
-        )
+        if args.uq:
+            gnn_history = run_GNN_gp_active_learning(
+                train_list, val_list, test_list,
+                smiles_pool=pd.Series([s["smiles"] for s in train_set]),
+                save_dir=save_path,
+                GNN=args.repr_1,
+                epochs=50, batch_size=50,
+                seed=seed,
+                strategy=args.uq,
+                n_initial=args.init_train_size,
+                n_iterations=args.iteration,
+                n_batch=args.batch_size
+            )
+        else:
+            X_pool, y_pool, X_val, y_val, X_test, y_test = run_GNN(
+                train_list, val_list, test_list,
+                save_dir=save_path,
+                GNN=args.repr_1,
+                epochs=50,
+                batch_size=50,
+                seed=seed,
+            )
     # Fuse FM + fixed representations
     elif args.repr_1 in ["ecfp", "rdkit", "unimol"] and args.repr_2 in ["ecfp", "rdkit", "unimol"]:
         X_pool, y_pool, smiles_pool = get_fuse_Xy(train_set, args.repr_1, args.repr_2, return_smiles=True)
@@ -144,30 +154,45 @@ for r in range(args.repeats):
             val_list = pickle.load(open(os.path.join(save_path, "val_graphs.pkl"), "rb"))
             test_list = pickle.load(open(os.path.join(save_path, "test_graphs.pkl"), "rb"))
         sys.stdout.flush()
-        gnn_history = run_GNN_gp_active_learning(
-            train_list, val_list, test_list,
-            smiles_pool=pd.Series([s["smiles"] for s in train_set]),
-            save_dir=save_path,
-            GNN=args.repr_1,
-            epochs=50, batch_size=50,
-            sec_repr=sec_repr,
-            seed=seed,
-            strategy=args.uq,
-            n_initial=args.init_train_size,
-            n_iterations=args.iteration,
-            n_batch=args.batch_size
-        )
+        if args.uq:
+            gnn_history = run_GNN_gp_active_learning(
+                train_list, val_list, test_list,
+                smiles_pool=pd.Series([s["smiles"] for s in train_set]),
+                save_dir=save_path,
+                GNN=args.repr_1,
+                epochs=50, batch_size=50,
+                sec_repr=sec_repr,
+                seed=seed,
+                strategy=args.uq,
+                n_initial=args.init_train_size,
+                n_iterations=args.iteration,
+                n_batch=args.batch_size
+            )
+        else:
+            X_pool, y_pool, X_val, y_val, X_test, y_test = run_GNN(
+                train_list, val_list, test_list,
+                save_dir=save_path,
+                GNN=gnn_repr,
+                epochs=50,
+                batch_size=50,
+                seed=seed,
+                sec_repr=sec_repr,
+            )
 
-    if use_gnn:
-        history = gnn_history
+    if args.uq:
+        if use_gnn:
+            history = gnn_history
+        else:
+            history = run_gp_active_learning(X_pool, y_pool, X_val, y_val,
+                                             X_test, y_test, smiles_pool,
+                                             seed,
+                                             strategy=args.uq,
+                                             n_initial=args.init_train_size,
+                                             n_iterations=args.iteration,
+                                             n_batch=args.batch_size)
     else:
-        history = run_gp_active_learning(X_pool, y_pool, X_val, y_val,
-                                        X_test, y_test, smiles_pool,
-                                        seed,
-                                        strategy=args.uq,
-                                        n_initial=args.init_train_size,
-                                        n_iterations=args.iteration,
-                                        n_batch=args.batch_size)
+        history = run_gp_once(X_pool, y_pool, X_val, y_val,
+                              X_test, y_test, seed)
     summarize_single_history(history)  # Print summary
 
     history_records = [
@@ -178,9 +203,9 @@ for r in range(args.repeats):
             "R2_val": h["R2_val"],
             "RMSE_test": h["RMSE_test"],
             "R2_test": h["R2_test"],
-            "retrieval_rate_test": h["retrieval_rate_test"],
-            "top_retrieval": h["top_retrieval"],
-            "scaffold_retrieval": h["scaffold_retrieval"],
+            "retrieval_rate_test": h["retrieval_rate_test"] if "retrieval_rate_test" in h else None,
+            "top_retrieval": h["top_retrieval"] if "top_retrieval" in h else None,
+            "scaffold_retrieval": h["scaffold_retrieval"] if "scaffold_retrieval" in h else None,
         }
         for h in history
     ]
