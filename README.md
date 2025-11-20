@@ -1,6 +1,6 @@
 # Conda Env
 
-Install dependencies for replication.
+Install dependencies for reproducibility.
 
 ```bash
 conda env create -f environment.yml
