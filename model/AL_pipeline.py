@@ -6,6 +6,7 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import r2_score, root_mean_squared_error
 
 from data_tools.dataset import get_scaffold
+from model.GNN_pipeline import run_GNN_on_round
 from acquisition.acq_func import (acquisition_random,
                                   acquisition_greedy,
                                   acquisition_ucb,
@@ -13,7 +14,8 @@ from acquisition.acq_func import (acquisition_random,
 
 
 # Gaussian Process training
-def train_gaussian_process(X_train, X_val, y_train, y_val, n_components=50, subset_size=2000, random_state=42):
+def train_gaussian_process(X_train, X_val, y_train, y_val, n_components=50, subset_size=None, random_state=42):
+    subset_size = len(X_train) if subset_size is None else subset_size
     if len(X_train) > subset_size:
         idx = np.random.choice(len(X_train), subset_size, replace=False)
         X_train_sub = X_train[idx]
@@ -87,6 +89,8 @@ def run_gp_active_learning(X_pool, y_pool, X_val, y_val,
     labeled_idx = list(init_idx)
     unlabeled_idx = [i for i in range(X_pool.shape[0]) if i not in labeled_idx]
 
+    print("Data representation shape:", X_pool.shape)
+
     # top_retrieval, scaffold_retrieval
     top_idx = np.argsort(y_pool)[:n_batch]
     top_idx_set = set(top_idx.tolist())
@@ -104,7 +108,7 @@ def run_gp_active_learning(X_pool, y_pool, X_val, y_val,
             X_train=X_train_al, X_val=X_val,
             y_train=y_train_al, y_val=y_val,
             n_components=min(50, X_train_al.shape[1]),
-            subset_size=1000,
+            # subset_size=1000,
             random_state=seed + it
         )
 
@@ -177,4 +181,157 @@ def run_gp_active_learning(X_pool, y_pool, X_val, y_val,
         labeled_idx.extend(new_idx)
         unlabeled_idx = [i for i in unlabeled_idx if i not in new_idx]
 
+    return history
+
+
+def run_GNN_gp_active_learning(train_list, val_list, test_list, smiles_pool,
+                               save_dir, GNN="Chemprop", epochs=50, batch_size=50,
+                               sec_repr=None, seed=42, strategy='EI',
+                               n_initial=200, n_iterations=15, n_batch=50):
+    np.random.seed(seed)
+    init_idx = np.random.choice(len(train_list), n_initial, replace=False)
+    labeled_idx = list(init_idx)
+    unlabeled_idx = [i for i in range(len(train_list)) if i not in labeled_idx]
+
+    # top_retrieval, scaffold_retrieval
+    y_pool = np.array([data.y.item() for data in train_list])
+    top_idx = np.argsort(y_pool)[:n_batch]
+    top_idx_set = set(top_idx.tolist())
+
+    all_scaffolds = set(smiles_pool.apply(get_scaffold))
+    n_scaffolds_total = len(all_scaffolds)
+
+    history = []
+
+    for it in range(n_iterations):
+        # Only use the train_list[labeled_idx] part to train GNN
+        X_pool, y_pool, X_val, y_val, X_test, y_test = run_GNN_on_round(
+            train_list, val_list, test_list,
+            labeled_idx, save_dir,
+            GNN, epochs, batch_size,
+            seed, sec_repr=sec_repr
+        )
+
+        X_train_al = X_pool[labeled_idx]
+        y_train_al = y_pool[labeled_idx]
+
+        print("Data representation shape:", X_train_al.shape, flush=True)
+
+        gp_model, pca_model, _ = train_gaussian_process(
+            X_train=X_train_al, X_val=X_val,
+            y_train=y_train_al, y_val=y_val,
+            n_components=min(50, X_train_al.shape[1]),
+            # subset_size=1000,
+            random_state=seed + it
+        )
+
+        X_val_pca = pca_model.transform(X_val)
+        y_val_pred = gp_model.predict(X_val_pca)
+        rmse_val = root_mean_squared_error(y_val, y_val_pred)
+        r2_val = r2_score(y_val, y_val_pred)
+
+        X_test_pca = pca_model.transform(X_test)
+        y_pred_test = gp_model.predict(X_test_pca)
+        rmse_test = root_mean_squared_error(y_test, y_pred_test)
+        r2_test = r2_score(y_test, y_pred_test)
+
+        y_best = np.min(y_train_al) if strategy == 'EI' else None
+        retrieval_rate_test = retrieval_rate(
+            gp_model=gp_model,
+            X_test=X_test_pca,
+            y_test=y_test,
+            strategy=strategy,
+            n_select=n_batch,
+            k_top=n_batch,
+            y_best=y_best,
+            beta=2.0,
+            xi=0.01,
+        )
+
+        # top_retrieval and scaffold_retrieval percentage rate during AL
+        top_found = len(set(labeled_idx).intersection(top_idx_set))
+        top_retrieval = top_found / float(len(top_idx_set)) if len(top_idx_set) > 0 else 0.0
+
+        scaffolds_labeled = set(smiles_pool.iloc[labeled_idx].apply(get_scaffold))
+        n_scaffolds_labeled = len(scaffolds_labeled)
+        scaffold_retrieval = (
+            n_scaffolds_labeled / float(n_scaffolds_total)
+            if n_scaffolds_total > 0 else 0.0
+        )
+
+        history.append({
+            "round": it + 1,
+            "n_labeled": len(labeled_idx),
+            "RMSE_val": rmse_val,
+            "R2_val": r2_val,
+            "RMSE_test": rmse_test,
+            "R2_test": r2_test,
+            "retrieval_rate_test": retrieval_rate_test,
+            "top_retrieval": top_retrieval,
+            "scaffold_retrieval": scaffold_retrieval,
+        })
+
+        # Select the next batch
+        if len(unlabeled_idx) == 0:
+            break
+
+        X_unl = X_pool[unlabeled_idx]
+        X_unl_pca = pca_model.transform(X_unl)
+        mean, std = gp_model.predict(X_unl_pca, return_std=True)
+
+        # Extend acquisition functions here
+        if strategy == 'random':
+            new_idx = acquisition_random(unlabeled_idx, n_batch)
+        elif strategy == 'greedy':
+            new_idx = acquisition_greedy(mean, unlabeled_idx, n_batch)
+        elif strategy == 'UCB':
+            new_idx = acquisition_ucb(mean, std, unlabeled_idx, n_batch, beta=2.0)
+        elif strategy == 'EI':
+            new_idx = acquisition_ei(mean, std, y_best, unlabeled_idx, n_batch, xi=0.01)
+        else:
+            raise ValueError(f"Unknown strategy: {strategy}")
+
+        labeled_idx.extend(new_idx)
+        unlabeled_idx = [i for i in unlabeled_idx if i not in new_idx]
+
+    return history
+
+
+def run_gp_once(X_train, y_train,
+                X_val, y_val,
+                X_test, y_test,
+                seed,
+                ):
+    """
+    Baseline: No AL, only use the train set to train a GP
+    """
+    gp_model, pca_model, _ = train_gaussian_process(
+        X_train=X_train,
+        X_val=X_val,
+        y_train=y_train,
+        y_val=y_val,
+        n_components=min(50, X_train.shape[1]),
+        random_state=seed,
+    )
+
+    X_val_pca = pca_model.transform(X_val)
+    y_val_pred = gp_model.predict(X_val_pca)
+    rmse_val = root_mean_squared_error(y_val, y_val_pred)
+    r2_val = r2_score(y_val, y_val_pred)
+
+    X_test_pca = pca_model.transform(X_test)
+    y_test_pred = gp_model.predict(X_test_pca)
+    rmse_test = root_mean_squared_error(y_test, y_test_pred)
+    r2_test = r2_score(y_test, y_test_pred)
+
+    history = [
+        {
+            "round": 1,
+            "n_labeled": int(len(X_train)),
+            "RMSE_val": float(rmse_val),
+            "R2_val": float(r2_val),
+            "RMSE_test": float(rmse_test),
+            "R2_test": float(r2_test),
+        }
+    ]
     return history

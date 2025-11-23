@@ -81,6 +81,9 @@ def visualize_al_curves(
         ylabel = metric_key
 
     aggregates = []
+    curve_entries = []  # non-baseline AL curves
+    baseline_entries = []  # GP-once baselines
+
     for i, rf in enumerate(result_files):
         p = Path(rf)
         x, y, ystd, npts = _aggregate_one_file(p, metric_key)
@@ -91,12 +94,50 @@ def visualize_al_curves(
         else:
             name = _infer_label_from_path(p)
 
-        plt.plot(x, y, label=name)
-        plt.fill_between(x, y - ystd, y + ystd, alpha=0.3)
+        is_baseline = ("None" in p.parent.name) or ("None" in p.stem)
+
+        if is_baseline:
+            if len(y) == 0:
+                continue
+            # the mean of baseline
+            baseline_y = float(np.mean(y))
+            baseline_entries.append(
+                {"file": str(p), "y": baseline_y, "label": name, "x_ref": float(np.mean(x)) if len(x) > 0 else None}
+            )
+        else:
+            # AL curves: mean±std
+            curve_entries.append({"x": x, "y": y, "ystd": ystd, "label": name})
+            plt.plot(x, y, label=name)
+            plt.fill_between(x, y - ystd, y + ystd, alpha=0.3)
+
+    # baselines: horizontal lines
+    if baseline_entries:
+        if curve_entries:
+            # Get x range from AL curves
+            x_min = min(float(c["x"][0]) for c in curve_entries if len(c["x"]) > 0)
+            x_max = max(float(c["x"][-1]) for c in curve_entries if len(c["x"]) > 0)
+        else:
+            xs_ref = [b["x_ref"] for b in baseline_entries if b["x_ref"] is not None]
+            if xs_ref:
+                x_min = 0.0
+                x_max = max(xs_ref)
+            else:
+                x_min, x_max = 0.0, 1.0  # fallback
+
+        for b in baseline_entries:
+            plt.hlines(
+                y=b["y"],
+                xmin=x_min,
+                xmax=x_max,
+                colors="black",
+                linestyles="dashed",
+                label=b["label"],
+            )
 
     plt.xlabel(xlabel)
     plt.ylabel(ylabel)
-    plt.title(title)
+    if title is not None:
+        plt.title(title)
     plt.legend()
     plt.grid(True, alpha=0.3)
 
@@ -111,13 +152,21 @@ def visualize_al_curves(
 
 
 if __name__ == "__main__":
+    # result_files = [
+    #     "./results/Lipo_Chemprop_EI_gp/results.json",
+    #     "./results/Lipo_Chemprop_rdkit_EI_gp/results.json",
+    #     "./results/Lipo_Chemprop_None_gp/results.json",
+    # ]
+    # labels = ["Chemprop+EI", "Chemprop+RDKit+EI", "baseline"]
+
     result_files = [
         "./results/permeability_rdkit_random/results.json",
         "./results/permeability_rdkit_greedy/results.json",
         "./results/permeability_rdkit_UCB/results.json",
         "./results/permeability_rdkit_EI/results.json",
+        "./results/permeability_rdkit_None_gp/results.json",
     ]
-    labels = ["RDKit+random", "RDKit+greedy", "RDKit+UCB", "RDKit+EI"]
+    labels = ["RDKit+random", "RDKit+greedy", "RDKit+UCB", "RDKit+EI", "baseline"]
 
     # result_files = [
     #     "./results/permeability_ecfp_EI/results.json",
@@ -146,12 +195,23 @@ if __name__ == "__main__":
     #     "./results/Lipo_AttentiveFP_rdkit_EI/results.json",
     # ]
     # labels = ["Chemprop+EI", "AttentiveFP+EI", "Chemprop+ECFP+EI", "AttentiveFP+ECFP+EI", "Chemprop+RDKit+EI", "AttentiveFP+RDKit+EI"]
+
     visualize_al_curves(
         result_files=result_files,
-        metric_key="top_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+        metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
         labels=labels,
         title="Active Learning Curves on Permeability Dataset",
         xlabel="Number of Labeled Samples",
-        ylabel="Top retrieval rate",
-        save_path="./plots/permeability_rdkit_top.pdf",
+        ylabel="Test $R^2$",
+        save_path="./plots/permeability_rdkit_R2_new.pdf",
     )
+
+    # visualize_al_curves(
+    #     result_files=result_files,
+    #     metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     labels=labels,
+    #     title="Active Learning Curves on Lipo Dataset",
+    #     xlabel="Number of Labeled Samples",
+    #     ylabel="Test $R^2$",
+    #     save_path="./plots/Lipo_chemprop_r2.pdf",
+    # )

@@ -154,7 +154,93 @@ def run_GNN(train_list, val_list, test_list, save_dir,
     model.load_state_dict(torch.load(os.path.join(save_dir, 'best_GNN.pt')))
 
     X_pool, y_pool = get_representations(model, train_loader, scaler=tgt_scaler, sec_repr=sec_repr)
-    X_val, y_val = get_representations(model, val_loader,  scaler=tgt_scaler, sec_repr=sec_repr)
+    X_val, y_val = get_representations(model, val_loader, scaler=tgt_scaler, sec_repr=sec_repr)
+    X_test, y_test = get_representations(model, test_loader, scaler=tgt_scaler, sec_repr=sec_repr)
+
+    return X_pool, y_pool, X_val, y_val, X_test, y_test
+
+
+def run_GNN_on_round(train_list, val_list, test_list,
+                     labeled_idx, save_dir,
+                     GNN="Chemprop", epochs=50, batch_size=50,
+                     seed=42, sec_repr=None):
+    """
+    Only use train_list[labeled_idx] as the training data for GNN
+    Infer train/val/test representations afterwards
+    """
+    labeled_list = [train_list[i] for i in labeled_idx]
+
+    feat_scaler = FeatureScaler(targets=['x', 'edge_attr'])
+    labeled_list = feat_scaler.fit_transform(labeled_list)
+    train_list = feat_scaler.transform(train_list)
+    val_list = feat_scaler.transform(val_list)
+    test_list = feat_scaler.transform(test_list)
+
+    tgt_scaler = TargetScaler()
+    labeled_list = tgt_scaler.fit_transform(labeled_list)
+    train_list = tgt_scaler.transform(train_list)
+    val_list = tgt_scaler.transform(val_list)
+    test_list = tgt_scaler.transform(test_list)
+
+    # Only use the labeled initial set for training
+    train_loader, val_loader, test_loader = make_loaders(
+        labeled_list, val_list, test_list, batch_size=batch_size, seed=seed
+    )
+
+    if GNN == 'Chemprop':
+        model = DMPNNEncoder(
+            hidden_size=300, node_fdim=133, edge_fdim=14,
+            depth=3, dropout=0).to(device)
+    elif GNN == 'AttentiveFP':
+        model = AttentiveFP(
+            in_channels=133, hidden_channels=300, out_channels=1,
+            edge_dim=14, num_layers=5, num_timesteps=2, dropout=0.3).to(device)
+
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-4, weight_decay=0)
+
+    scheduler = NoamLR(
+        optimizer,
+        warmup_epochs=[3],
+        total_epochs=[epochs],
+        steps_per_epoch=len(train_loader),
+        init_lr=[1e-4],
+        max_lr=[1e-3],
+        final_lr=[1e-4],
+    )
+
+    best_val = float('inf')
+    patience_counter = 0
+    patience = 10
+
+    for epoch in tqdm(range(1, epochs+1)):
+        loss = train(model, train_loader, optimizer, scheduler)
+        val_mae = test(model, val_loader)
+        test_mae = test(model, test_loader)
+
+        if val_mae < best_val:
+            best_val = val_mae
+            patience_counter = 0
+            torch.save(model.state_dict(), os.path.join(save_dir, 'best_GNN.pt'))
+        else:
+            patience_counter += 1
+
+        print(f'Epoch: {epoch:02d}, Loss: {loss:.4f}, Val: {val_mae:.4f}, Test: {test_mae:.4f}')
+
+        if patience_counter >= patience:
+            print(f"Stop at epoch {epoch - patience_counter} with the best val loss: {best_val}")
+            break
+
+    print(f"GNN Best validation loss: {best_val} | RMSE: {np.sqrt(best_val)}")
+
+    # Load the best model for final evaluation
+    model.load_state_dict(torch.load(os.path.join(save_dir, 'best_GNN.pt')))
+
+    pool_loader, _, _ = make_loaders(train_list, [], [], batch_size=batch_size, seed=seed)
+    val_loader,  _, _ = make_loaders(val_list, [], [], batch_size=batch_size, seed=seed)
+    test_loader, _, _ = make_loaders(test_list, [], [], batch_size=batch_size, seed=seed)
+
+    X_pool, y_pool = get_representations(model, pool_loader, scaler=tgt_scaler, sec_repr=sec_repr)
+    X_val, y_val = get_representations(model, val_loader, scaler=tgt_scaler, sec_repr=sec_repr)
     X_test, y_test = get_representations(model, test_loader, scaler=tgt_scaler, sec_repr=sec_repr)
 
     return X_pool, y_pool, X_val, y_val, X_test, y_test
