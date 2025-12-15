@@ -202,8 +202,8 @@ if __name__ == "__main__":
         labels=labels,
         title="Active Learning Curves on Permeability Dataset",
         xlabel="Number of Labeled Samples",
-        ylabel="Test $R^2$",
-        save_path="./plots/permeability_rdkit_R2_new.pdf",
+        ylabel="Test $R^2$", # change this accordingly with metrics
+        save_path="./plots/permeability_rdkit_R2_new.pdf",# change this accordingly with metrics
     )
 
     # visualize_al_curves(
