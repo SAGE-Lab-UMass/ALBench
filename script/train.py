@@ -44,11 +44,11 @@ print("Experiment settings:")
 for k, v in vars(args).items():
     print(f"  {k}: {v}")
 
-set_seed(args.seed)
 all_runs = []
 
 for r in range(args.repeats):
     seed = args.seed + r
+    set_seed(seed)
     print(f"\n=== Running repeat {r+1}/{args.repeats} with seed={seed} ===")
 
     if r == 0:
