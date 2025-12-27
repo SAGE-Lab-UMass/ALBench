@@ -152,6 +152,15 @@ def visualize_al_curves(
 
 
 if __name__ == "__main__":
+    result_files = [
+        "./results/Lipo_molformer_EI_gp/results.json",
+        # "./results/Lipo_unimol_1.1_EI_gp/results.json",
+        "./results/Lipo_unimol_164_EI_gp/results.json",
+        "./results/Lipo_chemberta_EI_gp/results.json",
+    ]
+    # labels = ["MoLFormer-1.1B+EI", "UniMol-1.1B+EI", "UniMol-164M+EI", "ChemBERTa-100M+EI"]
+    labels = ["MoLFormer-1.1B+EI", "UniMol-164M+EI", "ChemBERTa-100M+EI"]
+
     # result_files = [
     #     "./results/Lipo_Chemprop_EI_gp/results.json",
     #     "./results/Lipo_Chemprop_rdkit_EI_gp/results.json",
@@ -159,14 +168,14 @@ if __name__ == "__main__":
     # ]
     # labels = ["Chemprop+EI", "Chemprop+RDKit+EI", "baseline"]
 
-    result_files = [
-        "./results/permeability_rdkit_random/results.json",
-        "./results/permeability_rdkit_greedy/results.json",
-        "./results/permeability_rdkit_UCB/results.json",
-        "./results/permeability_rdkit_EI/results.json",
-        "./results/permeability_rdkit_None_gp/results.json",
-    ]
-    labels = ["RDKit+random", "RDKit+greedy", "RDKit+UCB", "RDKit+EI", "baseline"]
+    # result_files = [
+    #     "./results/permeability_rdkit_random/results.json",
+    #     "./results/permeability_rdkit_greedy/results.json",
+    #     "./results/permeability_rdkit_UCB/results.json",
+    #     "./results/permeability_rdkit_EI/results.json",
+    #     "./results/permeability_rdkit_None_gp/results.json",
+    # ]
+    # labels = ["RDKit+random", "RDKit+greedy", "RDKit+UCB", "RDKit+EI", "baseline"]
 
     # result_files = [
     #     "./results/permeability_ecfp_EI/results.json",
@@ -198,12 +207,13 @@ if __name__ == "__main__":
 
     visualize_al_curves(
         result_files=result_files,
-        metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+        # metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+        metric_key="top_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
         labels=labels,
-        title="Active Learning Curves on Permeability Dataset",
+        title="Lipo",
         xlabel="Number of Labeled Samples",
-        ylabel="Test $R^2$",
-        save_path="./plots/permeability_rdkit_R2_new.pdf",
+        ylabel="Top retrieval rate",
+        save_path="./plots/Lipo_transformer_top.pdf",
     )
 
     # visualize_al_curves(
