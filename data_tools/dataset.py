@@ -271,8 +271,7 @@ class MoleculeDatasetBuilder:
             clf = UniMolRepr(data_type='molecule',
                              remove_hs=False,
                              model_name='unimolv2',  # avaliable: unimolv1, unimolv2
-                            #  model_size='164m',  # work when model_name is unimolv2. avaliable: 84m, 164m, 310m, 570m, 1.1B.
-                             model_size='1.1B',  # work when model_name is unimolv2. avaliable: 84m, 164m, 310m, 570m, 1.1B.
+                             model_size='164m',  # work when model_name is unimolv2. avaliable: 84m, 164m, 310m, 570m, 1.1B.
                              )
             unimol_repr = clf.get_repr(smiles_list, return_atomic_reprs=True)
             # cls_repr = unimol_repr['cls_repr']
