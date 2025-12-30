@@ -46,6 +46,9 @@ for k, v in vars(args).items():
 
 all_runs = []
 
+non_GNN_list = ["ecfp", "rdkit", "unimol", "chemberta", "molformer"]
+GNN_list = ["Chemprop", "AttentiveFP"]
+
 for r in range(args.repeats):
     seed = args.seed + r
     set_seed(seed)
@@ -89,12 +92,12 @@ for r in range(args.repeats):
     gnn_history = None
 
     # Fixed repr only
-    if args.repr_1 in ["ecfp", "rdkit", "unimol"] and not args.repr_2:
+    if args.repr_1 in non_GNN_list and not args.repr_2:
         X_pool, y_pool, smiles_pool = get_Xy(train_set, args.repr_1, return_smiles=True)
         X_val, y_val = get_Xy(val_set, args.repr_1)
         X_test, y_test = get_Xy(test_set, args.repr_1)
     # GNN repr only
-    elif args.repr_1 in ["Chemprop", "AttentiveFP"] and not args.repr_2:
+    elif args.repr_1 in GNN_list and not args.repr_2:
         use_gnn = True
         if r == 0:
             train_list = build_pyg_dataset(train_set)
@@ -131,15 +134,15 @@ for r in range(args.repeats):
                 seed=seed,
             )
     # Fuse FM + fixed representations
-    elif args.repr_1 in ["ecfp", "rdkit", "unimol"] and args.repr_2 in ["ecfp", "rdkit", "unimol"]:
+    elif args.repr_1 in non_GNN_list and args.repr_2 in non_GNN_list:
         X_pool, y_pool, smiles_pool = get_fuse_Xy(train_set, args.repr_1, args.repr_2, return_smiles=True)
         X_val, y_val = get_fuse_Xy(val_set, args.repr_1, args.repr_2)
         X_test, y_test = get_fuse_Xy(test_set, args.repr_1, args.repr_2)
     # Fuse fixed + GNN | FM + GNN
-    elif (args.repr_1 in ["ecfp", "rdkit", "unimol"] and args.repr_2 in ["Chemprop", "AttentiveFP"]) or \
-         (args.repr_2 in ["ecfp", "rdkit", "unimol"] and args.repr_1 in ["Chemprop", "AttentiveFP"]):
+    elif (args.repr_1 in non_GNN_list and args.repr_2 in GNN_list) or \
+         (args.repr_2 in non_GNN_list and args.repr_1 in GNN_list):
         use_gnn = True
-        gnn_repr = args.repr_1 if args.repr_1 in ["Chemprop","AttentiveFP"] else args.repr_2
+        gnn_repr = args.repr_1 if args.repr_1 in GNN_list else args.repr_2
         sec_repr = args.repr_2 if gnn_repr == args.repr_1 else args.repr_1
 
         if r == 0:
