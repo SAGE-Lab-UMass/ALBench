@@ -260,6 +260,8 @@ class DMPNNEncoder(torch.nn.Module):
             data.batch,
         )
 
+        assert num_nodes == x.size(0)
+
         # initialize messages on edges
         init_msg = torch.cat([x[edge_index[0]], edge_attr], dim=1).float()
         h0 = self.act_func(self.W1(init_msg))
