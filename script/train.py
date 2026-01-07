@@ -99,18 +99,11 @@ for r in range(args.repeats):
     # GNN repr only
     elif args.repr_1 in GNN_list and not args.repr_2:
         use_gnn = True
-        if r == 0:
-            train_list = build_pyg_dataset(train_set)
-            val_list = build_pyg_dataset(val_set)
-            test_list = build_pyg_dataset(test_set)
-            pickle.dump(train_list, open(os.path.join(save_path, "train_graphs.pkl"), "wb"))
-            pickle.dump(val_list, open(os.path.join(save_path, "val_graphs.pkl"), "wb"))
-            pickle.dump(test_list, open(os.path.join(save_path, "test_graphs.pkl"), "wb"))
-        else:
-            train_list = pickle.load(open(os.path.join(save_path, "train_graphs.pkl"), "rb"))
-            val_list = pickle.load(open(os.path.join(save_path, "val_graphs.pkl"), "rb"))
-            test_list = pickle.load(open(os.path.join(save_path, "test_graphs.pkl"), "rb"))
+        train_list = build_pyg_dataset(train_set)
+        val_list = build_pyg_dataset(val_set)
+        test_list = build_pyg_dataset(test_set)
         sys.stdout.flush()
+
         if args.uq:
             gnn_history = run_GNN_gp_active_learning(
                 train_list, val_list, test_list,
@@ -145,18 +138,11 @@ for r in range(args.repeats):
         gnn_repr = args.repr_1 if args.repr_1 in GNN_list else args.repr_2
         sec_repr = args.repr_2 if gnn_repr == args.repr_1 else args.repr_1
 
-        if r == 0:
-            train_list = build_pyg_dataset(train_set, sec_repr)
-            val_list = build_pyg_dataset(val_set, sec_repr)
-            test_list = build_pyg_dataset(test_set, sec_repr)
-            pickle.dump(train_list, open(os.path.join(save_path, "train_graphs.pkl"), "wb"))
-            pickle.dump(val_list, open(os.path.join(save_path, "val_graphs.pkl"), "wb"))
-            pickle.dump(test_list, open(os.path.join(save_path, "test_graphs.pkl"), "wb"))
-        else:
-            train_list = pickle.load(open(os.path.join(save_path, "train_graphs.pkl"), "rb"))
-            val_list = pickle.load(open(os.path.join(save_path, "val_graphs.pkl"), "rb"))
-            test_list = pickle.load(open(os.path.join(save_path, "test_graphs.pkl"), "rb"))
+        train_list = build_pyg_dataset(train_set, sec_repr)
+        val_list = build_pyg_dataset(val_set, sec_repr)
+        test_list = build_pyg_dataset(test_set, sec_repr)
         sys.stdout.flush()
+
         if args.uq:
             gnn_history = run_GNN_gp_active_learning(
                 train_list, val_list, test_list,
