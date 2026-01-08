@@ -30,12 +30,17 @@ parser.add_argument("--iteration", type=int, default=15,
                     help="number of active learning iterations")
 parser.add_argument("--batch_size", type=int, default=50,
                     help="active learning batch size")
+parser.add_argument("--gnn_train_round", action="store_true", default=False,
+                    help="whether to retrain GNN at each AL round")
 args = parser.parse_args()
 
 if args.repr_1 and args.repr_2:
     exp_name = f"{args.dataset}_{args.repr_1}_{args.repr_2}_{args.uq}_{args.model_type}"
 elif args.repr_1 and not args.repr_2:
     exp_name = f"{args.dataset}_{args.repr_1}_{args.uq}_{args.model_type}"
+
+if args.gnn_train_round:
+    exp_name += "_gnn_retrain"
 
 save_path = os.path.join("./results", exp_name)
 os.makedirs(save_path, exist_ok=True)
@@ -88,7 +93,7 @@ for r in range(args.repeats):
             seed=seed,
         )
 
-    use_gnn = False
+    # use_gnn = False
     gnn_history = None
 
     # Fixed repr only
@@ -102,12 +107,13 @@ for r in range(args.repeats):
         train_list = build_pyg_dataset(train_set)
         val_list = build_pyg_dataset(val_set)
         test_list = build_pyg_dataset(test_set)
+        smiles_pool = pd.Series([s["smiles"] for s in train_set])
         sys.stdout.flush()
 
-        if args.uq:
+        if args.uq and args.gnn_train_round:
             gnn_history = run_GNN_gp_active_learning(
                 train_list, val_list, test_list,
-                smiles_pool=pd.Series([s["smiles"] for s in train_set]),
+                smiles_pool=smiles_pool,
                 save_dir=save_path,
                 GNN=args.repr_1,
                 epochs=50, batch_size=50,
@@ -117,7 +123,7 @@ for r in range(args.repeats):
                 n_iterations=args.iteration,
                 n_batch=args.batch_size
             )
-        else:
+        else:  # includes both no UQ and UQ without GNN retraining
             X_pool, y_pool, X_val, y_val, X_test, y_test = run_GNN(
                 train_list, val_list, test_list,
                 save_dir=save_path,
@@ -141,12 +147,13 @@ for r in range(args.repeats):
         train_list = build_pyg_dataset(train_set, sec_repr)
         val_list = build_pyg_dataset(val_set, sec_repr)
         test_list = build_pyg_dataset(test_set, sec_repr)
+        smiles_pool = pd.Series([s["smiles"] for s in train_set])
         sys.stdout.flush()
 
-        if args.uq:
+        if args.uq and args.gnn_train_round:
             gnn_history = run_GNN_gp_active_learning(
                 train_list, val_list, test_list,
-                smiles_pool=pd.Series([s["smiles"] for s in train_set]),
+                smiles_pool=smiles_pool,
                 save_dir=save_path,
                 GNN=args.repr_1,
                 epochs=50, batch_size=50,
@@ -157,7 +164,7 @@ for r in range(args.repeats):
                 n_iterations=args.iteration,
                 n_batch=args.batch_size
             )
-        else:
+        else: # includes both no UQ and UQ without GNN retraining
             X_pool, y_pool, X_val, y_val, X_test, y_test = run_GNN(
                 train_list, val_list, test_list,
                 save_dir=save_path,
@@ -169,7 +176,8 @@ for r in range(args.repeats):
             )
 
     if args.uq:
-        if use_gnn:
+        # if use_gnn:
+        if args.gnn_train_round:
             history = gnn_history
         else:
             history = run_gp_active_learning(X_pool, y_pool, X_val, y_val,
