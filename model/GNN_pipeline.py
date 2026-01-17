@@ -4,8 +4,9 @@ from tqdm import tqdm
 import torch
 from torch.nn import MSELoss
 
+from torch_geometric.data import DataLoader
 from model.GNN import AttentiveFP, DMPNNEncoder
-from utils.GNN_utils import NoamLR
+from utils.GNN_utils import NoamLR, RevIndexedDataset
 from utils.GNN_utils import make_loaders, FeatureScaler, TargetScaler
 
 
@@ -160,7 +161,7 @@ def run_GNN(train_list, val_list, test_list, save_dir,
     return X_pool, y_pool, X_val, y_val, X_test, y_test
 
 
-def run_GNN_on_round(train_list, val_list, test_list,
+def run_GNN_on_round(train_list_org, val_list_org, test_list_org,
                      labeled_idx, save_dir,
                      GNN="Chemprop", epochs=50, batch_size=50,
                      seed=42, sec_repr=None):
@@ -168,19 +169,39 @@ def run_GNN_on_round(train_list, val_list, test_list,
     Only use train_list[labeled_idx] as the training data for GNN
     Infer train/val/test representations afterwards
     """
+
+    # Create deep copies of the original datasets
+    train_list = [d.clone() for d in train_list_org]
+    val_list = [d.clone() for d in val_list_org]
+    test_list = [d.clone() for d in test_list_org]
+
+    # print("Sanity check for train_list[0]:")
+    # print(train_list[0])
+    # print(train_list[0].smiles)
+    # print(train_list[0].x)
+    # print(train_list[0].y)
+
+    # assert train_list[0].y == train_list_org[0].y
+    # assert train_list[0] is not train_list_org[0]
+    # assert train_list[0].x.data_ptr() != train_list_org[0].x.data_ptr()
+    # assert train_list[0].y.data_ptr() != train_list_org[0].y.data_ptr()
+
     labeled_list = [train_list[i] for i in labeled_idx]
 
+    # Only fit scalers on the labeled set
     feat_scaler = FeatureScaler(targets=['x', 'edge_attr'])
-    labeled_list = feat_scaler.fit_transform(labeled_list)
+    labeled_list = feat_scaler.fit(labeled_list)
     train_list = feat_scaler.transform(train_list)
     val_list = feat_scaler.transform(val_list)
     test_list = feat_scaler.transform(test_list)
+    labeled_list = [train_list[i] for i in labeled_idx]
 
     tgt_scaler = TargetScaler()
-    labeled_list = tgt_scaler.fit_transform(labeled_list)
+    labeled_list = tgt_scaler.fit(labeled_list)
     train_list = tgt_scaler.transform(train_list)
     val_list = tgt_scaler.transform(val_list)
     test_list = tgt_scaler.transform(test_list)
+    labeled_list = [train_list[i] for i in labeled_idx]
 
     # Only use the labeled initial set for training
     train_loader, val_loader, test_loader = make_loaders(
@@ -235,9 +256,10 @@ def run_GNN_on_round(train_list, val_list, test_list,
     # Load the best model for final evaluation
     model.load_state_dict(torch.load(os.path.join(save_dir, 'best_GNN.pt')))
 
-    pool_loader, _, _ = make_loaders(train_list, [], [], batch_size=batch_size, seed=seed)
-    val_loader,  _, _ = make_loaders(val_list, [], [], batch_size=batch_size, seed=seed)
-    test_loader, _, _ = make_loaders(test_list, [], [], batch_size=batch_size, seed=seed)
+    # Do not shuffle when getting representations
+    pool_loader = DataLoader(RevIndexedDataset(train_list), batch_size=batch_size, shuffle=False)
+    val_loader = DataLoader(RevIndexedDataset(val_list), batch_size=batch_size, shuffle=False)
+    test_loader = DataLoader(RevIndexedDataset(test_list), batch_size=batch_size, shuffle=False)
 
     X_pool, y_pool = get_representations(model, pool_loader, scaler=tgt_scaler, sec_repr=sec_repr)
     X_val, y_val = get_representations(model, val_loader, scaler=tgt_scaler, sec_repr=sec_repr)
