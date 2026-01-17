@@ -1,193 +1,134 @@
 import json
-import re
 from pathlib import Path
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 
+# =========================================================
+# Paths (MATCH your actual experiment outputs)
+# =========================================================
+BASE_DIR = Path("/work/pi_annagreen_umass_edu/nelson/ALBench")
 
-RESULTS_DIR = Path("/work/pi_annagreen_umass_edu/nelson/ALBench/results")
-OUT_DIR = Path("/work/pi_annagreen_umass_edu/nelson/ALBench/plots")
+EXP_ROOT = BASE_DIR / "experiments/chemprop_batch_sweep_cap1100"
+OUT_DIR  = BASE_DIR / "plots/permeability_batch_sweep_cap1100"
 
+DATASET = "permeability"
+REPR = "Chemprop"
+MODEL = "gp"
 
-# ---------------------------------------------------------
-# Aggregation
-# ---------------------------------------------------------
+INIT_TRAIN_SIZE = 200
+BATCH_SIZES = [10, 20, 25, 40, 60]
 
-def aggregate(file_path, metric):
-    with open(file_path, "r") as f:
-        runs = json.load(f)
+# acquisition names must match the folder naming in your results
+UQS = ["EI", "greedy", "random", "None"]  # "None" = baseline if applicable
 
-    xs, ys, ys_std = [], [], []
-    max_round = max(len(r["results"]) for r in runs)
-
-    for r in range(max_round):
-        n_vals, m_vals = [], []
-        for run in runs:
-            if len(run["results"]) > r:
-                rec = run["results"][r]
-                if metric in rec and rec[metric] is not None:
-                    n_vals.append(rec["n_labeled"])
-                    m_vals.append(rec[metric])
-
-        if not m_vals:
-            continue
-
-        xs.append(np.mean(n_vals))
-        ys.append(np.mean(m_vals))
-        ys_std.append(np.std(m_vals))
-
-    if not xs:
+# =========================================================
+# Helpers
+# =========================================================
+def load_final_metric(fp: Path, metric: str):
+    """
+    results.json is a list of runs (repeats). Each run has run["results"] as a list over AL iterations.
+    We take the last entry of each repeat and aggregate across repeats (mean ± std).
+    """
+    if not fp.exists():
         return None
 
-    xs, ys, ys_std = map(np.array, (xs, ys, ys_std))
-    order = np.argsort(xs)
-    return xs[order], ys[order], ys_std[order]
+    with open(fp, "r") as f:
+        runs = json.load(f)
+
+    vals = []
+    for run in runs:
+        if run.get("results"):
+            last = run["results"][-1]
+            if metric in last and last[metric] is not None:
+                vals.append(last[metric])
+
+    if not vals:
+        return None
+
+    return float(np.mean(vals)), float(np.std(vals))
 
 
-# ---------------------------------------------------------
-# Scan experiments
-# ---------------------------------------------------------
+def results_json_path(batch_size: int, uq: str) -> Path:
+    """
+    Matches your observed layout:
+    .../init200/batch10/results/permeability_Chemprop_EI_gp/results.json
+    """
+    base = EXP_ROOT / f"init{INIT_TRAIN_SIZE}" / f"batch{batch_size}" / "results"
 
-def scan():
-    fused = {}
-    single = {}
+    # If baseline is stored without a uq folder name, we can try a couple likely variants.
+    if uq == "None":
+        candidates = [
+            base / f"{DATASET}_{REPR}_{MODEL}" / "results.json",              # e.g. permeability_Chemprop_gp
+            base / f"{DATASET}_{REPR}_None_{MODEL}" / "results.json",         # e.g. permeability_Chemprop_None_gp
+            base / f"{DATASET}_{REPR}_baseline_{MODEL}" / "results.json",     # e.g. permeability_Chemprop_baseline_gp
+        ]
+        for c in candidates:
+            if c.exists():
+                return c
+        # last resort: search inside base
+        hits = sorted(base.glob("**/results.json"))
+        return hits[0] if hits else (base / "MISSING_results.json")
 
-    fused_pat = re.compile(
-        r"permeability_(\w+)_(\w+)_(EI|greedy|random)_gp"
-    )
-    single_pat = re.compile(
-        r"permeability_(\w+)_(EI|greedy|random)_gp"
-    )
-    baseline_pat = re.compile(
-        r"permeability_(\w+)_None_gp"
-    )
-
-    for d in RESULTS_DIR.iterdir():
-        if not d.is_dir():
-            continue
-
-        name = d.name
-
-        # --- BASELINE ---
-        m = baseline_pat.fullmatch(name)
-        if m:
-            k = (m.group(1),)
-            single.setdefault(k, {})["None"] = d / "results.json"
-            continue
-
-        # --- FUSED ---
-        m = fused_pat.fullmatch(name)
-        if m:
-            k = (m.group(1), m.group(2))
-            fused.setdefault(k, {})[m.group(3)] = d / "results.json"
-            continue
-
-        # --- SINGLE ---
-        m = single_pat.fullmatch(name)
-        if m:
-            k = (m.group(1),)
-            single.setdefault(k, {})[m.group(2)] = d / "results.json"
-
-    return single, fused
+    return base / f"{DATASET}_{REPR}_{uq}_{MODEL}" / "results.json"
 
 
-# ---------------------------------------------------------
-# Plot one panel
-# ---------------------------------------------------------
+# =========================================================
+# Plotting
+# =========================================================
+def make_plot(metric: str):
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-def plot_panel(ax, label, acq_map, metric):
-    plotted = False
+    fig, ax = plt.subplots(figsize=(7.5, 5.0))
+    any_data = False
 
-    for uq in ["EI", "greedy", "random"]:
-        if uq not in acq_map:
-            continue
+    for uq in UQS:
+        xs, ys, yerrs = [], [], []
 
-        agg = aggregate(acq_map[uq], metric)
-        if agg is None:
-            continue
+        for bs in BATCH_SIZES:
+            fp = results_json_path(bs, uq)
+            res = load_final_metric(fp, metric)
+            if res is None:
+                continue
 
-        x, y, ystd = agg
-        ax.plot(x, y, label=uq)
-        ax.fill_between(x, y - ystd, y + ystd, alpha=0.3)
-        plotted = True
+            mean, std = res
+            xs.append(bs)
+            ys.append(mean)
+            yerrs.append(std)
+            any_data = True
 
-    # --- BASELINE ---
-    if "None" in acq_map:
-        agg = aggregate(acq_map["None"], metric)
-        if agg is not None:
-            _, y, _ = agg
-            ax.axhline(
-                np.mean(y),
-                linestyle="--",
-                color="black",
-                label="baseline"
-            )
+        if xs:
+            ax.errorbar(xs, ys, yerr=yerrs, marker="o", capsize=4, label=uq)
 
-    ax.set_title(label, fontsize=9)
+    if not any_data:
+        print(f"[SKIP] No data found for metric={metric}")
+        plt.close(fig)
+        return
+
+    ax.set_xlabel("Batch size")
+    ax.set_ylabel(metric)
+    ax.set_title(f"{REPR} ({DATASET}, {MODEL}) — init={INIT_TRAIN_SIZE} batch sweep (cap1100)")
+    ax.set_xticks(BATCH_SIZES)
     ax.grid(alpha=0.3)
-    return plotted
+    ax.legend(title="Acquisition")
+
+    fname = f"{REPR.lower()}_{DATASET}_init{INIT_TRAIN_SIZE}_batchsweep_cap1100_{metric}"
+    fig.savefig(OUT_DIR / f"{fname}.pdf", bbox_inches="tight")
+    fig.savefig(OUT_DIR / f"{fname}.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+    print(f"[SAVED] {fname}.pdf / .png")
 
 
-# ---------------------------------------------------------
+# =========================================================
 # Main
-# ---------------------------------------------------------
-
-def make_combined(metric):
-    single, fused = scan()
-
-    single_order = ["rdkit", "ecfp", "unimol", "Chemprop", "AttentiveFP"]
-    fused_order = [
-        ("unimol", "rdkit"),
-        ("ecfp", "rdkit"),
-        ("Chemprop", "rdkit"),
-        ("AttentiveFP", "rdkit"),
-        ("unimol", "ecfp"),
-        ("Chemprop", "ecfp"),
-        ("AttentiveFP", "ecfp"),
-    ]
-
-    ncols = 5
-    nrows = 3
-    fig, axes = plt.subplots(
-        nrows, ncols, figsize=(4 * ncols, 3 * nrows), sharey=True
-    )
-
-    # --- SINGLE ---
-    for i, rep in enumerate(single_order):
-        ax = axes[0, i]
-        plot_panel(ax, rep, single.get((rep,), {}), metric)
-
-    axes[0, 0].set_ylabel(metric)
-    axes[0, 0].set_title("Single representations", loc="left", fontsize=11)
-
-    # --- FUSED ---
-    for i, (r1, r2) in enumerate(fused_order[:ncols]):
-        plot_panel(axes[1, i], f"{r1}+{r2}", fused.get((r1, r2), {}), metric)
-
-    for i, (r1, r2) in enumerate(fused_order[ncols:]):
-        plot_panel(axes[2, i], f"{r1}+{r2}", fused.get((r1, r2), {}), metric)
-
-    axes[1, 0].set_ylabel(metric)
-    axes[1, 0].set_title("Fused representations", loc="left", fontsize=11)
-
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", ncol=4)
-
-    fig.suptitle(f"Permeability – {metric}", fontsize=14)
-    fig.tight_layout(rect=[0, 0, 1, 0.95])
-
-    OUT_DIR.mkdir(exist_ok=True, parents=True)
-    out = OUT_DIR / f"combined_permeability_{metric}.pdf"
-    fig.savefig(out)
-    plt.close()
-    print(f"[SAVED] {out}")
-
-
+# =========================================================
 if __name__ == "__main__":
     for metric in [
         "R2_test",
         "retrieval_rate_test",
-        "scaffold_retrieval",
         "top_retrieval",
+        "scaffold_retrieval",
     ]:
-        make_combined(metric)
+        make_plot(metric)
+
+    print("\nChemprop batch sweep visualization complete.")
