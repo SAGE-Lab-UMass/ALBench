@@ -325,7 +325,7 @@ def smiles_to_pyg_data(smiles, y, repr=None):
       - data.edge_attr: [num_edges*2, edge_dim]
       - data.y: [1]
       - data.smiles
-      - data.repr: fingerprint for fusion
+      - data.sec_repr: fingerprint for fusion
     """
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:

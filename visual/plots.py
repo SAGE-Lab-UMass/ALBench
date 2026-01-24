@@ -162,47 +162,36 @@ if __name__ == "__main__":
     # labels = ["MoLFormer-1.1B+EI", "UniMol-164M+EI", "ChemBERTa-100M+EI"]
 
     result_files = [
+        "./results/Lipo_molformer_ft_EI_gp/results.json",
+        "./results/Lipo_chemberta_ft_EI_gp/results.json",
+        "./results/Lipo_molformer_EI_gp/results.json",
+        "./results/Lipo_chemberta_EI_gp/results.json",
         "./results/Lipo_Chemprop_EI_gp_gnn_retrain/results.json",
-        "./results/Lipo_Chemprop_random_gp_gnn_retrain/results.json",
+        # "./results/Lipo_Chemprop_random_gp_gnn_retrain/results.json",
         # "./results/Lipo_Chemprop_None_gp/results.json",
     ]
-    labels = ["GNN+EI", "GNN+Random"]
+    labels = ["MoLFormer FT+EI", "ChemBERTa FT+EI", "MoLFormer Frozen+EI", "ChemBERTa Frozen+EI", "Chemprop+EI"]
 
     # result_files = [
-    #     "./results/ESOL_Chemprop_EI_gp_gnn_retrain/results.json",
-    #     "./results/ESOL_Chemprop_random_gp_gnn_retrain/results.json",
-    #     "./results/ESOL_Chemprop_None_gp/results.json",
+    #     "./results/permeability_molformer_ft_EI_gp/results.json",
+    #     "./results/permeability_chemberta_ft_EI_gp/results.json",
+    #     # "./results/permeability_molformer_ft_EI_gp_init/results.json",
+    #     # "./results/permeability_chemberta_ft_EI_gp_init/results.json",
+    #     "./results/permeability_molformer_EI_gp/results.json",
+    #     "./results/permeability_chemberta_EI_gp/results.json",
+    #     "./results/permeability_Chemprop_EI_gp_gnn_retrain/results.json",
     # ]
-    # labels = ["GNN+EI", "GNN+Random", "baseline"]
-    # # labels = ["GNN+EI", "GNN+Random"]
+    # labels = ["MoLFormer FT+EI", "ChemBERTa FT+EI", "MoLFormer Frozen+EI", "ChemBERTa Frozen+EI", "Chemprop+EI"]
 
     # result_files = [
-    #     "./results/permeability_ecfp_EI/results.json",
-    #     "./results/permeability_rdkit_EI/results.json",
-    #     "./results/permeability_unimol_EI/results.json",
-    #     "./results/permeability_unimol_ecfp_EI/results.json",
+    #     "./results/permeability_Chemprop_EI_gp_gnn_retrain/results.json",
+    #     "./results/permeability_Chemprop_random_gp_gnn_retrain/results.json",
+    #     # "./results/permeability_Chemprop_None_gp/results.json",
     # ]
-    # labels = ["ECFP+EI", "RDKit+EI", "UniMol+EI", "UniMol+ECFP+EI"]
+    # # labels = ["GNN+EI", "GNN+Random", "baseline"]
+    # labels = ["GNN+EI", "GNN+Random"]
 
-    # result_files = [
-    #     "./results/permeability_unimol_EI/results.json",
-    #     "./results/permeability_ecfp_EI/results.json",
-    #     "./results/permeability_rdkit_EI/results.json",
-    #     "./results/permeability_unimol_ecfp_EI/results.json",
-    #     "./results/permeability_Chemprop_EI/results.json",
-    #     "./results/permeability_Chemprop_rdkit_EI/results.json",
-    # ]
-    # labels = ["UniMol+EI", "ECFP+EI", "RDKit+EI", "UniMol+ECFP+EI", "Chemprop+EI", "Chemprop+RDKit+EI"]
 
-    # result_files = [
-    #     "./results/Lipo_Chemprop_EI/results.json",
-    #     "./results/Lipo_AttentiveFP_EI/results.json",
-    #     "./results/Lipo_Chemprop_ecfp_EI/results.json",
-    #     "./results/Lipo_AttentiveFP_ecfp_EI/results.json",
-    #     "./results/Lipo_Chemprop_rdkit_EI/results.json",
-    #     "./results/Lipo_AttentiveFP_rdkit_EI/results.json",
-    # ]
-    # labels = ["Chemprop+EI", "AttentiveFP+EI", "Chemprop+ECFP+EI", "AttentiveFP+ECFP+EI", "Chemprop+RDKit+EI", "AttentiveFP+RDKit+EI"]
 
     # visualize_al_curves(
     #     result_files=result_files,
@@ -222,14 +211,14 @@ if __name__ == "__main__":
         title="Active Learning Curves on Lipo Dataset",
         xlabel="Number of Labeled Samples",
         ylabel="Scaffold Retrieval Rate",
-        save_path="./plots/Lipo_chemprop_scaffold.pdf",
+        save_path="./plots/Lipo_FM_chemprop_scaffold.pdf",
     )
     # visualize_al_curves(
     #     result_files=result_files,
     #     metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
     #     labels=labels,
-    #     title="Active Learning Curves on ESOL Dataset",
+    #     title="Active Learning Curves on Permeability Dataset",
     #     xlabel="Number of Labeled Samples",
     #     ylabel="Test $R^2$",
-    #     save_path="./plots/ESOL_chemprop_r2.pdf",
+    #     save_path="./plots/permeability_FM_chemprop_r2.pdf",
     # )

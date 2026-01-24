@@ -5,7 +5,7 @@ import json
 import pickle
 import pandas as pd
 
-from model.AL_pipeline import run_gp_active_learning, run_GNN_gp_active_learning, run_gp_once
+from model.AL_pipeline import run_gp_active_learning, run_GNN_gp_active_learning, run_FM_gp_active_learning, run_gp_once
 from data_tools.dataset import MoleculeDatasetBuilder, split_train_val
 from utils.helpers import set_seed, get_Xy, get_fuse_Xy, summarize_single_history
 from utils.GNN_utils import build_pyg_dataset
@@ -174,11 +174,26 @@ for r in range(args.repeats):
                 seed=seed,
                 sec_repr=sec_repr,
             )
+    elif args.repr_1 in ["molformer_ft", "chemberta_ft"] and not args.repr_2:
+        FM_history = run_FM_gp_active_learning(train_set, val_set, test_set,
+                                               save_dir=save_path,
+                                               model_key=args.repr_1.replace("_ft", ""),
+                                               seed=seed,
+                                               strategy=args.uq,
+                                               n_initial=args.init_train_size,
+                                               n_iterations=args.iteration,
+                                               n_batch=args.batch_size,
+                                               fm_epochs=50, fm_lr=2e-5, fm_batch_size=32,
+                                               embed_batch_size=64, max_length=512,
+                                               patience=10
+                                               )
 
     if args.uq:
         # if use_gnn:
         if args.gnn_train_round:
             history = gnn_history
+        elif args.repr_1 in ["molformer_ft", "chemberta_ft"] and not args.repr_2:
+            history = FM_history
         else:
             history = run_gp_active_learning(X_pool, y_pool, X_val, y_val,
                                              X_test, y_test, smiles_pool,
