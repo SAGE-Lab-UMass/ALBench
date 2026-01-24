@@ -161,12 +161,12 @@ if __name__ == "__main__":
     # # labels = ["MoLFormer-1.1B+EI", "UniMol-1.1B+EI", "UniMol-164M+EI", "ChemBERTa-100M+EI"]
     # labels = ["MoLFormer-1.1B+EI", "UniMol-164M+EI", "ChemBERTa-100M+EI"]
 
-    result_files = [
-        "./results/Lipo_Chemprop_EI_gp_gnn_retrain/results.json",
-        "./results/Lipo_Chemprop_random_gp_gnn_retrain/results.json",
-        # "./results/Lipo_Chemprop_None_gp/results.json",
-    ]
-    labels = ["GNN+EI", "GNN+Random"]
+    # result_files = [
+    #     "./results/Lipo_Chemprop_EI_gp_gnn_retrain/results.json",
+    #     "./results/Lipo_Chemprop_random_gp_gnn_retrain/results.json",
+    #     # "./results/Lipo_Chemprop_None_gp/results.json",
+    # ]
+    # labels = ["GNN+EI", "GNN+Random"]
 
     # result_files = [
     #     "./results/ESOL_Chemprop_EI_gp_gnn_retrain/results.json",
@@ -176,13 +176,12 @@ if __name__ == "__main__":
     # labels = ["GNN+EI", "GNN+Random", "baseline"]
     # # labels = ["GNN+EI", "GNN+Random"]
 
-    # result_files = [
-    #     "./results/permeability_ecfp_EI/results.json",
-    #     "./results/permeability_rdkit_EI/results.json",
-    #     "./results/permeability_unimol_EI/results.json",
-    #     "./results/permeability_unimol_ecfp_EI/results.json",
-    # ]
-    # labels = ["ECFP+EI", "RDKit+EI", "UniMol+EI", "UniMol+ECFP+EI"]
+    result_files = [
+        "./results/permeability_Chemprop_EI_rf_gnn_retrain/results.json",
+        "./results/permeability_Chemprop_rdkit_EI_rf_gnn_retrain/results.json",
+        "./results/permeability_Chemprop_None_rf/results.json",
+    ]
+    labels = ["GNN+EI", "GNN RDKit+EI", "Baseline"]
 
     # result_files = [
     #     "./results/permeability_unimol_EI/results.json",
@@ -215,21 +214,21 @@ if __name__ == "__main__":
     #     save_path="./plots/Lipo_transformer_top.pdf",
     # )
 
-    visualize_al_curves(
-        result_files=result_files,
-        metric_key="scaffold_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
-        labels=labels,
-        title="Active Learning Curves on Lipo Dataset",
-        xlabel="Number of Labeled Samples",
-        ylabel="Scaffold Retrieval Rate",
-        save_path="./plots/Lipo_chemprop_scaffold.pdf",
-    )
     # visualize_al_curves(
     #     result_files=result_files,
-    #     metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     metric_key="scaffold_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
     #     labels=labels,
-    #     title="Active Learning Curves on ESOL Dataset",
+    #     title="Active Learning Curves on Lipo Dataset",
     #     xlabel="Number of Labeled Samples",
-    #     ylabel="Test $R^2$",
-    #     save_path="./plots/ESOL_chemprop_r2.pdf",
+    #     ylabel="Scaffold Retrieval Rate",
+    #     save_path="./plots/Lipo_chemprop_scaffold.pdf",
     # )
+    visualize_al_curves(
+        result_files=result_files,
+        metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+        labels=labels,
+        title="Active Learning Curves on Permeability Dataset",
+        xlabel="Number of Labeled Samples",
+        ylabel="Test $R^2$",
+        save_path="./plots/permeability_chemprop_rf_r2.pdf",
+    )

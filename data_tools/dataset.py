@@ -161,6 +161,7 @@ def get_pretrained_transformer(model):
 
     if model == "molformer":
         model_name = "ibm/MoLFormer-XL-both-10pct"
+        # model_name = "DeepChem/MoLFormer-c3-1.1B"
         model = AutoModel.from_pretrained(model_name,
                                           cache_dir=cache_dir,
                                           deterministic_eval=True,
