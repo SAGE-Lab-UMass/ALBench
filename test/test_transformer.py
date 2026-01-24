@@ -16,8 +16,8 @@ def test_model(model_name):
         model = AutoModel.from_pretrained("ibm/MoLFormer-XL-both-10pct", deterministic_eval=True, trust_remote_code=True)
         tokenizer = AutoTokenizer.from_pretrained("ibm/MoLFormer-XL-both-10pct", trust_remote_code=True)
     else:
-        tokenizer = AutoTokenizer.from_pretrained(model_name)
-        model = AutoModel.from_pretrained(model_name)
+        tokenizer = AutoTokenizer.from_pretrained(model_name, trust_remote_code=True)
+        model = AutoModel.from_pretrained(model_name, trust_remote_code=True)
     model.eval()
 
     smiles = ["CCO", "c1ccccc1O"]  # ethanol, phenol
@@ -38,5 +38,6 @@ def test_model(model_name):
 
 
 if __name__ == "__main__":
-    test_model("DeepChem/ChemBERTa-100M-MLM")
-    test_model("ibm/MoLFormer-XL-both-10pct")
+    # test_model("DeepChem/ChemBERTa-100M-MLM")
+    # test_model("ibm/MoLFormer-XL-both-10pct")
+    test_model("DeepChem/MoLFormer-c3-1.1B")

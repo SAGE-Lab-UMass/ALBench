@@ -3,6 +3,7 @@ from sklearn.decomposition import PCA
 from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import RBF, WhiteKernel
 from sklearn.cluster import KMeans
+from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import r2_score, root_mean_squared_error
 
 from data_tools.dataset import get_scaffold
@@ -13,8 +14,10 @@ from acquisition.acq_func import (acquisition_random,
                                   acquisition_ei)
 
 
-# Gaussian Process training
-def train_gaussian_process(X_train, X_val, y_train, y_val, n_components=50, subset_size=None, random_state=42):
+# Surrogate model training
+def train_surrogate_model(X_train, X_val, y_train, y_val,
+                          model_type, n_components=50,
+                          subset_size=None, random_state=42):
     subset_size = len(X_train) if subset_size is None else subset_size
     if len(X_train) > subset_size:
         idx = np.random.choice(len(X_train), subset_size, replace=False)
@@ -27,12 +30,35 @@ def train_gaussian_process(X_train, X_val, y_train, y_val, n_components=50, subs
     X_train_pca = pca.fit_transform(X_train_sub)
     X_val_pca = pca.transform(X_val)
 
-    kernel = RBF(length_scale=1.0, length_scale_bounds=(1e-2, 1e2)) + WhiteKernel(noise_level=1.0)
-    gp = GaussianProcessRegressor(kernel=kernel, n_restarts_optimizer=3, random_state=random_state, alpha=1e-3)
-    gp.fit(X_train_pca, y_train_sub)
+    if model_type == "gp":
+        kernel = RBF(length_scale=1.0, length_scale_bounds=(1e-2, 1e2)) + WhiteKernel(noise_level=1.0)
+        sg_model = GaussianProcessRegressor(kernel=kernel, n_restarts_optimizer=3, random_state=random_state, alpha=1e-3)
+    elif model_type == "rf":
+        sg_model = RandomForestRegressor(
+            n_estimators=300,
+            max_depth=None,
+            random_state=random_state,
+            n_jobs=-1,
+        )
+    sg_model.fit(X_train_pca, y_train_sub)
 
-    y_val_pred = gp.predict(X_val_pca)
-    return gp, pca, y_val_pred
+    y_val_pred = sg_model.predict(X_val_pca)
+    return sg_model, pca, y_val_pred
+
+
+def rf_predict_mean_std(rf_model, X):
+    """
+    Approximate predictive mean and std from a RandomForestRegressor
+    using the per-tree predictions.
+    """
+    # shape: (n_trees, n_samples)
+    all_tree_preds = np.stack(
+        [estimator.predict(X) for estimator in rf_model.estimators_],
+        axis=0
+    )
+    mean = np.mean(all_tree_preds, axis=0)
+    std = np.std(all_tree_preds, axis=0)
+    return mean, std
 
 
 def select_diverse_initial(X, n_samples, seed):
@@ -48,7 +74,7 @@ def select_diverse_initial(X, n_samples, seed):
     return np.array(init_idx, dtype=int)
 
 
-def retrieval_rate(gp_model, X_test, y_test,
+def retrieval_rate(sg_model, model_type, X_test, y_test,
                    strategy, n_select, k_top,
                    y_best=None, beta=2.0, xi=0.01):
     """
@@ -64,7 +90,10 @@ def retrieval_rate(gp_model, X_test, y_test,
     topk_set = set(topk_idx.tolist())
 
     unlabeled_idx = np.arange(len(y_test))
-    mean, std = gp_model.predict(X_test, return_std=True)
+    if model_type == "gp":
+        mean, std = sg_model.predict(X_test, return_std=True)
+    elif model_type == "rf":
+        mean, std = rf_predict_mean_std(sg_model, X_test)
 
     if strategy == 'random':
         new_idx = acquisition_random(unlabeled_idx, n_select)
@@ -81,8 +110,8 @@ def retrieval_rate(gp_model, X_test, y_test,
     return float(hit) / float(len(new_idx)) if len(new_idx) > 0 else 0.0
 
 
-def run_gp_active_learning(X_pool, y_pool, X_val, y_val,
-                           X_test, y_test, smiles_pool, seed, strategy='EI',
+def run_active_learning(X_pool, y_pool, X_val, y_val, X_test, y_test,
+                           smiles_pool, model_type, seed, strategy='EI',
                            n_initial=200, n_iterations=15, n_batch=50):
     np.random.seed(seed)
     init_idx = np.random.choice(len(X_pool), n_initial, replace=False)
@@ -104,27 +133,29 @@ def run_gp_active_learning(X_pool, y_pool, X_val, y_val,
         X_train_al = X_pool[labeled_idx]
         y_train_al = y_pool[labeled_idx]
 
-        gp_model, pca_model, _ = train_gaussian_process(
+        sg_model, pca_model, _ = train_surrogate_model(
             X_train=X_train_al, X_val=X_val,
             y_train=y_train_al, y_val=y_val,
+            model_type=model_type,
             n_components=min(50, X_train_al.shape[1]),
             # subset_size=1000,
             random_state=seed + it
         )
 
         X_val_pca = pca_model.transform(X_val)
-        y_val_pred = gp_model.predict(X_val_pca)
+        y_val_pred = sg_model.predict(X_val_pca)
         rmse_val = root_mean_squared_error(y_val, y_val_pred)
         r2_val = r2_score(y_val, y_val_pred)
 
         X_test_pca = pca_model.transform(X_test)
-        y_pred_test = gp_model.predict(X_test_pca)
+        y_pred_test = sg_model.predict(X_test_pca)
         rmse_test = root_mean_squared_error(y_test, y_pred_test)
         r2_test = r2_score(y_test, y_pred_test)
 
         y_best = np.min(y_train_al) if strategy == 'EI' else None
         retrieval_rate_test = retrieval_rate(
-            gp_model=gp_model,
+            sg_model=sg_model,
+            model_type=model_type,
             X_test=X_test_pca,
             y_test=y_test,
             strategy=strategy,
@@ -164,7 +195,10 @@ def run_gp_active_learning(X_pool, y_pool, X_val, y_val,
 
         X_unl = X_pool[unlabeled_idx]
         X_unl_pca = pca_model.transform(X_unl)
-        mean, std = gp_model.predict(X_unl_pca, return_std=True)
+        if model_type == "gp":
+            mean, std = sg_model.predict(X_unl_pca, return_std=True)
+        elif model_type == "rf":
+            mean, std = rf_predict_mean_std(sg_model, X_unl_pca)
 
         # Extend acquisition functions here
         if strategy == 'random':
@@ -184,7 +218,7 @@ def run_gp_active_learning(X_pool, y_pool, X_val, y_val,
     return history
 
 
-def run_GNN_gp_active_learning(train_list, val_list, test_list, smiles_pool,
+def run_GNN_active_learning(train_list, val_list, test_list, smiles_pool, model_type,
                                save_dir, GNN="Chemprop", epochs=50, batch_size=50,
                                sec_repr=None, seed=42, strategy='EI',
                                n_initial=200, n_iterations=15, n_batch=50):
@@ -217,27 +251,29 @@ def run_GNN_gp_active_learning(train_list, val_list, test_list, smiles_pool,
 
         print("Data representation shape:", X_train_al.shape, flush=True)
 
-        gp_model, pca_model, _ = train_gaussian_process(
+        sg_model, pca_model, _ = train_surrogate_model(
             X_train=X_train_al, X_val=X_val,
             y_train=y_train_al, y_val=y_val,
+            model_type=model_type,
             n_components=min(50, X_train_al.shape[1]),
             # subset_size=1000,
             random_state=seed + it
         )
 
         X_val_pca = pca_model.transform(X_val)
-        y_val_pred = gp_model.predict(X_val_pca)
+        y_val_pred = sg_model.predict(X_val_pca)
         rmse_val = root_mean_squared_error(y_val, y_val_pred)
         r2_val = r2_score(y_val, y_val_pred)
 
         X_test_pca = pca_model.transform(X_test)
-        y_pred_test = gp_model.predict(X_test_pca)
+        y_pred_test = sg_model.predict(X_test_pca)
         rmse_test = root_mean_squared_error(y_test, y_pred_test)
         r2_test = r2_score(y_test, y_pred_test)
 
         y_best = np.min(y_train_al) if strategy == 'EI' else None
         retrieval_rate_test = retrieval_rate(
-            gp_model=gp_model,
+            sg_model=sg_model,
+            model_type=model_type,
             X_test=X_test_pca,
             y_test=y_test,
             strategy=strategy,
@@ -277,7 +313,10 @@ def run_GNN_gp_active_learning(train_list, val_list, test_list, smiles_pool,
 
         X_unl = X_pool[unlabeled_idx]
         X_unl_pca = pca_model.transform(X_unl)
-        mean, std = gp_model.predict(X_unl_pca, return_std=True)
+        if model_type == "gp":
+            mean, std = sg_model.predict(X_unl_pca, return_std=True)
+        elif model_type == "rf":
+            mean, std = rf_predict_mean_std(sg_model, X_unl_pca)
 
         # Extend acquisition functions here
         if strategy == 'random':
@@ -297,30 +336,29 @@ def run_GNN_gp_active_learning(train_list, val_list, test_list, smiles_pool,
     return history
 
 
-def run_gp_once(X_train, y_train,
+def run_surrogate_once(X_train, y_train,
                 X_val, y_val,
                 X_test, y_test,
-                seed,
+                model_type, seed,
                 ):
     """
     Baseline: No AL, only use the train set to train a GP
     """
-    gp_model, pca_model, _ = train_gaussian_process(
-        X_train=X_train,
-        X_val=X_val,
-        y_train=y_train,
-        y_val=y_val,
+    sg_model, pca_model, _ = train_surrogate_model(
+        X_train=X_train, X_val=X_val,
+        y_train=y_train, y_val=y_val,
+        model_type=model_type,
         n_components=min(50, X_train.shape[1]),
         random_state=seed,
     )
 
     X_val_pca = pca_model.transform(X_val)
-    y_val_pred = gp_model.predict(X_val_pca)
+    y_val_pred = sg_model.predict(X_val_pca)
     rmse_val = root_mean_squared_error(y_val, y_val_pred)
     r2_val = r2_score(y_val, y_val_pred)
 
     X_test_pca = pca_model.transform(X_test)
-    y_test_pred = gp_model.predict(X_test_pca)
+    y_test_pred = sg_model.predict(X_test_pca)
     rmse_test = root_mean_squared_error(y_test, y_test_pred)
     r2_test = r2_score(y_test, y_test_pred)
 

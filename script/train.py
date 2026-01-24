@@ -5,7 +5,7 @@ import json
 import pickle
 import pandas as pd
 
-from model.AL_pipeline import run_gp_active_learning, run_GNN_gp_active_learning, run_gp_once
+from model.AL_pipeline import run_active_learning, run_GNN_active_learning, run_surrogate_once
 from data_tools.dataset import MoleculeDatasetBuilder, split_train_val
 from utils.helpers import set_seed, get_Xy, get_fuse_Xy, summarize_single_history
 from utils.GNN_utils import build_pyg_dataset
@@ -111,9 +111,10 @@ for r in range(args.repeats):
         sys.stdout.flush()
 
         if args.uq and args.gnn_train_round:
-            gnn_history = run_GNN_gp_active_learning(
+            gnn_history = run_GNN_active_learning(
                 train_list, val_list, test_list,
                 smiles_pool=smiles_pool,
+                model_type=args.model_type,
                 save_dir=save_path,
                 GNN=args.repr_1,
                 epochs=50, batch_size=50,
@@ -151,9 +152,10 @@ for r in range(args.repeats):
         sys.stdout.flush()
 
         if args.uq and args.gnn_train_round:
-            gnn_history = run_GNN_gp_active_learning(
+            gnn_history = run_GNN_active_learning(
                 train_list, val_list, test_list,
                 smiles_pool=smiles_pool,
+                model_type=args.model_type,
                 save_dir=save_path,
                 GNN=args.repr_1,
                 epochs=50, batch_size=50,
@@ -180,16 +182,18 @@ for r in range(args.repeats):
         if args.gnn_train_round:
             history = gnn_history
         else:
-            history = run_gp_active_learning(X_pool, y_pool, X_val, y_val,
-                                             X_test, y_test, smiles_pool,
-                                             seed,
-                                             strategy=args.uq,
-                                             n_initial=args.init_train_size,
-                                             n_iterations=args.iteration,
-                                             n_batch=args.batch_size)
+            history = run_active_learning(X_pool, y_pool, X_val, y_val,
+                                          X_test, y_test, smiles_pool,
+                                          model_type=args.model_type,
+                                          seed=seed,
+                                          strategy=args.uq,
+                                          n_initial=args.init_train_size,
+                                          n_iterations=args.iteration,
+                                          n_batch=args.batch_size)
     else:
-        history = run_gp_once(X_pool, y_pool, X_val, y_val,
-                              X_test, y_test, seed)
+        history = run_surrogate_once(X_pool, y_pool, X_val, y_val,
+                                     X_test, y_test, model_type=args.model_type,
+                                     seed=seed,)
     summarize_single_history(history)  # Print summary
 
     history_records = [
