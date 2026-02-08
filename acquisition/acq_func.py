@@ -25,3 +25,13 @@ def acquisition_ei(mean, std, y_best, unlabeled_idx, batch_size, xi=0.01):
 
     # descending order
     return [unlabeled_idx[i] for i in np.argsort(-ei)[:batch_size]]
+
+
+def acquisition_pi(mean, std, y_best, unlabeled_idx, batch_size, xi=0.01):
+    std = np.maximum(std, 1e-9)
+    imp = y_best - mean - xi
+    Z = imp / std
+    pi = norm.cdf(Z)
+    pi[std < 1e-9] = 0.0
+
+    return [unlabeled_idx[i] for i in np.argsort(-pi)[:batch_size]]

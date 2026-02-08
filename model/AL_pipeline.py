@@ -361,8 +361,12 @@ def train_random_forest(
     n_components=50,
     subset_size=None,
     random_state=42,
-    n_estimators=300,
-    max_depth=None,
+    n_estimators=1200,
+    min_samples_split=20,
+    min_samples_leaf=8,
+    max_features="sqrt",
+    max_depth=12,
+    bootstrap=True,
 ):
     """
     Train a RandomForestRegressor with an optional PCA preprocessing step.
@@ -392,6 +396,10 @@ def train_random_forest(
     rf = RandomForestRegressor(
         n_estimators=n_estimators,
         max_depth=max_depth,
+        min_samples_split=min_samples_split,
+        min_samples_leaf=min_samples_leaf,
+        max_features=max_features,
+        bootstrap=bootstrap,
         random_state=random_state,
         n_jobs=-1,
     )
