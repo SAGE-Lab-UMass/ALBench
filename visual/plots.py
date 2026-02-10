@@ -153,11 +153,13 @@ def visualize_al_curves(
 
 if __name__ == "__main__":
     # result_files = [
-    #     "./results/Lipo_Chemprop_EI_gp/results.json",
-    #     "./results/Lipo_Chemprop_rdkit_EI_gp/results.json",
-    #     "./results/Lipo_Chemprop_None_gp/results.json",
+    #     "./results/Lipo_molformer_EI_gp/results.json",
+    #     # "./results/Lipo_unimol_1.1_EI_gp/results.json",
+    #     "./results/Lipo_unimol_164_EI_gp/results.json",
+    #     "./results/Lipo_chemberta_EI_gp/results.json",
     # ]
-    # labels = ["Chemprop+EI", "Chemprop+RDKit+EI", "baseline"]
+    # # labels = ["MoLFormer-1.1B+EI", "UniMol-1.1B+EI", "UniMol-164M+EI", "ChemBERTa-100M+EI"]
+    # labels = ["MoLFormer-1.1B+EI", "UniMol-164M+EI", "ChemBERTa-100M+EI"]
 
     # result_files = [
     #     "./results/permeability_rdkit_random/results.json",
@@ -169,12 +171,19 @@ if __name__ == "__main__":
     # labels = ["RDKit+random", "RDKit+greedy", "RDKit+UCB", "RDKit+EI", "baseline"]
 
     # result_files = [
-    #     "./results/permeability_ecfp_EI/results.json",
-    #     "./results/permeability_rdkit_EI/results.json",
-    #     "./results/permeability_unimol_EI/results.json",
-    #     "./results/permeability_unimol_ecfp_EI/results.json",
+    #     "./results/ESOL_Chemprop_EI_gp_gnn_retrain/results.json",
+    #     "./results/ESOL_Chemprop_random_gp_gnn_retrain/results.json",
+    #     "./results/ESOL_Chemprop_None_gp/results.json",
     # ]
-    # labels = ["ECFP+EI", "RDKit+EI", "UniMol+EI", "UniMol+ECFP+EI"]
+    # labels = ["GNN+EI", "GNN+Random", "baseline"]
+    # # labels = ["GNN+EI", "GNN+Random"]
+
+    result_files = [
+        "./results/permeability_Chemprop_EI_rf_gnn_retrain/results.json",
+        "./results/permeability_Chemprop_rdkit_EI_rf_gnn_retrain/results.json",
+        "./results/permeability_Chemprop_None_rf/results.json",
+    ]
+    labels = ["GNN+EI", "GNN RDKit+EI", "Baseline"]
 
     # result_files = [
     #     "./results/permeability_unimol_EI/results.json",

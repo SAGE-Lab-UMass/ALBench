@@ -6,9 +6,11 @@ from sklearn.preprocessing import MinMaxScaler
 from rdkit import Chem, DataStructs
 from rdkit.Chem.Scaffolds import MurckoScaffold
 from rdkit.Chem import Descriptors, AllChem
+import torch
 from torch_geometric.datasets import MoleculeNet
 
 from unimol_tools import UniMolRepr
+from transformers import AutoTokenizer, AutoModel
 
 
 def get_scaffold(smiles: str):
@@ -140,6 +142,42 @@ def split_train_val(samples, split="scaffold", val_ratio=0.2, seed=42):
     return train_set, val_set
 
 
+def mean_pool_last_hidden(last_hidden_state, attention_mask):
+    """
+    last_hidden_state: (N, L, D)
+    attention_mask: (N, L) with 1 for real tokens, 0 for padding
+    return: (N, D) numpy float32
+    """
+    mask = attention_mask.unsqueeze(-1).to(last_hidden_state.dtype)  # (N, L, 1)
+    masked = last_hidden_state * mask                                # (N, L, D)
+    summed = masked.sum(dim=1)                                       # (N, D)
+    lengths = mask.sum(dim=1).clamp(min=1)                           # (N, 1)
+    mean = summed / lengths                                          # (N, D)
+    return mean.detach().cpu().numpy().astype(np.float32)
+
+
+def get_pretrained_transformer(model):
+    cache_dir = "/project/pi_annagreen_umass_edu/shiyun/huggingface"
+
+    if model == "molformer":
+        model_name = "ibm/MoLFormer-XL-both-10pct"
+        # model_name = "DeepChem/MoLFormer-c3-1.1B"
+        model = AutoModel.from_pretrained(model_name,
+                                          cache_dir=cache_dir,
+                                          deterministic_eval=True,
+                                          trust_remote_code=True)
+        tokenizer = AutoTokenizer.from_pretrained(model_name,
+                                                  cache_dir=cache_dir,
+                                                  trust_remote_code=True)
+    elif model == "chemberta":
+        model_name = "DeepChem/ChemBERTa-100M-MLM"
+        model = AutoModel.from_pretrained(model_name, cache_dir=cache_dir)
+        tokenizer = AutoTokenizer.from_pretrained(model_name, cache_dir=cache_dir)
+
+    model.eval()
+    return tokenizer, model
+
+
 class MoleculeDatasetBuilder:
     """
     Create train_val_set and test_set
@@ -244,6 +282,22 @@ class MoleculeDatasetBuilder:
 
             for item, vec in zip(samples, atom_repr):
                 item[representation] = vec.astype(np.float32)
+        elif representation in ["chemberta", "molformer"]:
+            smiles_list = [item["smiles"] for item in samples]
+            tokenizer, model = get_pretrained_transformer(model=representation)
+
+            with torch.no_grad():
+                enc = tokenizer(
+                    smiles_list,
+                    padding=True,
+                    return_tensors="pt",
+                )
+                out = model(**enc)
+                mean_repr = mean_pool_last_hidden(out.last_hidden_state, enc["attention_mask"])
+
+            for item, vec in zip(samples, mean_repr):
+                item[representation] = vec
+
         else:
             raise ValueError(f"Unknown representation: {representation}")
 
@@ -270,10 +324,10 @@ class MoleculeDatasetBuilder:
         else:  # custom
             trainval_raw, test_raw = self._load_custom()
 
-        if self.repr_1 in ["ecfp", "rdkit", "unimol"]:
+        if self.repr_1 in ["ecfp", "rdkit", "unimol", "chemberta", "molformer"]:
             self._add_representation(trainval_raw, self.repr_1)
             self._add_representation(test_raw, self.repr_1, scaler=self.scaler)
-        if self.repr_2 in ["ecfp", "rdkit", "unimol"]:
+        if self.repr_2 in ["ecfp", "rdkit", "unimol", "chemberta", "molformer"]:
             self._add_representation(trainval_raw, self.repr_2)
             self._add_representation(test_raw, self.repr_2, scaler=self.scaler)
 
@@ -282,7 +336,8 @@ class MoleculeDatasetBuilder:
 
 if __name__ == "__main__":
     builder = MoleculeDatasetBuilder(
-        repr_1="rdkit",
+        repr_1="chemberta",
+        # repr_1="unimol",
         custom_trainval="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/train_scaffold_split.csv",
         custom_test="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/test_scaffold_split.csv",
     )

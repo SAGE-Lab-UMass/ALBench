@@ -4,3 +4,5 @@ sbatch_logs
 data
 plots
 logs
+
+sbatch
