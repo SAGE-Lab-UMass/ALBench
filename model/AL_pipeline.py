@@ -11,7 +11,9 @@ from model.GNN_pipeline import run_GNN_on_round
 from acquisition.acq_func import (acquisition_random,
                                   acquisition_greedy,
                                   acquisition_ucb,
-                                  acquisition_ei)
+                                  acquisition_ei,
+                                  acquisition_entropy,
+                                  acquisition_bald)
 
 
 # Surrogate model training
@@ -103,6 +105,9 @@ def retrieval_rate(sg_model, model_type, X_test, y_test,
         new_idx = acquisition_ucb(mean, std, unlabeled_idx, n_select, beta=beta)
     elif strategy == 'EI':
         new_idx = acquisition_ei(mean, std, y_best, unlabeled_idx, n_select, xi=xi)
+    elif strategy == 'entropy':
+        new_idx = acquisition_entropy(std, unlabeled_idx, n_select)
+
     else:
         raise ValueError(f"Unknown strategy: {strategy}")
 
@@ -209,6 +214,9 @@ def run_active_learning(X_pool, y_pool, X_val, y_val, X_test, y_test,
             new_idx = acquisition_ucb(mean, std, unlabeled_idx, n_batch, beta=2.0)
         elif strategy == 'EI':
             new_idx = acquisition_ei(mean, std, y_best, unlabeled_idx, n_batch, xi=0.01)
+        elif strategy == 'entropy':
+            new_idx = acquisition_entropy(std, unlabeled_idx, n_batch)
+
         else:
             raise ValueError(f"Unknown strategy: {strategy}")
 
@@ -327,6 +335,8 @@ def run_GNN_active_learning(train_list, val_list, test_list, smiles_pool, model_
             new_idx = acquisition_ucb(mean, std, unlabeled_idx, n_batch, beta=2.0)
         elif strategy == 'EI':
             new_idx = acquisition_ei(mean, std, y_best, unlabeled_idx, n_batch, xi=0.01)
+        elif strategy == 'entropy':
+            new_idx = acquisition_entropy(std, unlabeled_idx, n_batch)
         else:
             raise ValueError(f"Unknown strategy: {strategy}")
 
