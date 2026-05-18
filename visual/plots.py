@@ -162,11 +162,13 @@ if __name__ == "__main__":
     # labels = ["MoLFormer-1.1B+EI", "UniMol-164M+EI", "ChemBERTa-100M+EI"]
 
     # result_files = [
-    #     "./results/Lipo_Chemprop_EI_gp_gnn_retrain/results.json",
-    #     "./results/Lipo_Chemprop_random_gp_gnn_retrain/results.json",
-    #     # "./results/Lipo_Chemprop_None_gp/results.json",
+    #     "./results/permeability_rdkit_random/results.json",
+    #     "./results/permeability_rdkit_greedy/results.json",
+    #     "./results/permeability_rdkit_UCB/results.json",
+    #     "./results/permeability_rdkit_EI/results.json",
+    #     "./results/permeability_rdkit_None_gp/results.json",
     # ]
-    # labels = ["GNN+EI", "GNN+Random"]
+    # labels = ["RDKit+random", "RDKit+greedy", "RDKit+UCB", "RDKit+EI", "baseline"]
 
     # result_files = [
     #     "./results/ESOL_Chemprop_EI_gp_gnn_retrain/results.json",
@@ -203,32 +205,528 @@ if __name__ == "__main__":
     # ]
     # labels = ["Chemprop+EI", "AttentiveFP+EI", "Chemprop+ECFP+EI", "AttentiveFP+ECFP+EI", "Chemprop+RDKit+EI", "AttentiveFP+RDKit+EI"]
 
+    # result_files = [
+    #     "./results/permeability_ecfp_PI_gp/results.json",
+    #     "./results/permeability_ecfp_random_gp/results.json",
+    #     "./results/permeability_rdkit_PI_gp/results.json",
+    #     "./results/permeability_rdkit_random_gp/results.json",
+    # ]
+    # labels = ["ecfp+pi", "ecfp+random", "RDKit+pi", "RDKit+random"]
+
     # visualize_al_curves(
     #     result_files=result_files,
-    #     # metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
-    #     metric_key="top_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
     #     labels=labels,
-    #     title="Lipo",
+    #     title="Active Learning Curves on Permeability Dataset",
     #     xlabel="Number of Labeled Samples",
-    #     ylabel="Top retrieval rate",
-    #     save_path="./plots/Lipo_transformer_top.pdf",
+    #     ylabel="Test $R^2$",
+    #     save_path="./plots/permeability_rdkit_R2_new.pdf",
     # )
 
+    # result_files = [
+    #     "./results/permeability_ecfp_EI_rf/results.json",
+    #     "./results/permeability_ecfp_greedy_rf/results.json",
+    #     "./results/permeability_ecfp_PI_rf/results.json",
+    #     "./results/permeability_ecfp_random_rf/results.json",
+    #     "./results/permeability_ecfp_UCB_rf/results.json",
+    #     "./results/permeability_rdkit_EI_rf/results.json",
+    #     "./results/permeability_rdkit_greedy_rf/results.json",
+    #     "./results/permeability_rdkit_PI_rf/results.json",
+    #     "./results/permeability_rdkit_random_rf/results.json",
+    #     "./results/permeability_rdkit_UCB_rf/results.json"
+    # ]
+    # labels = ["ecfp_EI", "ecfp_greedy", "ecfp_PI", "ecfp_random", "ecfp_UCB", "rdkit_EI", "rdkit_greedy", "rdkit_PI", "rdkit_random", "rdkit_UCB"]
+
+    # visualize_al_curves(
+    #     result_files=result_files,
+    #     metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     labels=labels,
+    #     title="Active Learning Curves on Permeability Dataset",
+    #     xlabel="Number of Labeled Samples",
+    #     ylabel="Test $R^2$",
+    #     save_path="./plots/permeability_RF.pdf",
+    # )
+
+
+    # result_files = [
+    #     "./results/permeability_ecfp_EI_rf/results.json",
+    #     "./results/permeability_ecfp_greedy_rf/results.json",
+    #     "./results/permeability_ecfp_PI_rf/results.json",
+    #     "./results/permeability_ecfp_random_rf/results.json",
+    #     "./results/permeability_ecfp_UCB_rf/results.json"
+    # ]
+    # labels = ["ecfp_EI", "ecfp_greedy", "ecfp_PI", "ecfp_random", "ecfp_UCB"]
+
+    # visualize_al_curves(
+    #     result_files=result_files,
+    #     metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     labels=labels,
+    #     title="Active Learning Curves on Permeability Dataset",
+    #     xlabel="Number of Labeled Samples",
+    #     ylabel="Test $R^2$",
+    #     save_path="./plots/permeability_RF_ecfp.pdf",
+    # )
+
+    # result_files = [
+    #     "./results/permeability_rdkit_EI_rf/results.json",
+    #     "./results/permeability_rdkit_greedy_rf/results.json",
+    #     "./results/permeability_rdkit_PI_rf/results.json",
+    #     "./results/permeability_rdkit_random_rf/results.json",
+    #     "./results/permeability_rdkit_UCB_rf/results.json"
+    # ]
+    # labels = ["rdkit_EI", "rdkit_greedy", "rdkit_PI", "rdkit_random", "rdkit_UCB"]
+
+    # visualize_al_curves(
+    #     result_files=result_files,
+    #     metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     labels=labels,
+    #     title="Active Learning Curves on Permeability Dataset",
+    #     xlabel="Number of Labeled Samples",
+    #     ylabel="Test $R^2$",
+    #     save_path="./plots/permeability_RF_rdkit.pdf",
+    # )
+
+
+    # result_files = [
+    #     "./results/permeability_AttentiveFP_EI_gp/results.json",
+    #     "./results/permeability_AttentiveFP_random_gp/results.json",
+    #     "./results/permeability_AttentiveFP_UCB_gp/results.json",
+    #     "./results/permeability_Chemprop_EI_gp/results.json",
+    #     "./results/permeability_Chemprop_random_gp/results.json",
+    #     "./results/permeability_Chemprop_UCB_gp/results.json"
+    # ]
+    # labels = ["AttentiveFP_EI", "AttentiveFP_random", "AttentiveFP_UCB", "Chemprop_EI", "Chemprop_random", "Chemprop_UCB"]
+
+    # visualize_al_curves(
+    #     result_files=result_files,
+    #     metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     labels=labels,
+    #     title="Active Learning Curves on Permeability Dataset",
+    #     xlabel="Number of Labeled Samples",
+    #     ylabel="Test $R^2$",
+    #     save_path="./plots/permeability_GNN.pdf",
+    # )
+
+    # result_files = [
+    #     "./results/permeability_AttentiveFP_EI_gp/results.json",
+    #     "./results/permeability_AttentiveFP_random_gp/results.json",
+    #     "./results/permeability_AttentiveFP_UCB_gp/results.json"
+    # ]
+    # labels = ["AttentiveFP_EI", "AttentiveFP_random", "AttentiveFP_UCB"]
+
+    # visualize_al_curves(
+    #     result_files=result_files,
+    #     metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     labels=labels,
+    #     title="Active Learning Curves on Permeability Dataset",
+    #     xlabel="Number of Labeled Samples",
+    #     ylabel="Test $R^2$",
+    #     save_path="./plots/permeability_GNN_AttentiveFP.pdf",
+    # )
+
+
+    # result_files = [
+    #     "./results/permeability_Chemprop_EI_gp/results.json",
+    #     "./results/permeability_Chemprop_random_gp/results.json",
+    #     "./results/permeability_Chemprop_UCB_gp/results.json"
+    # ]
+    # labels = ["Chemprop_EI", "Chemprop_random", "Chemprop_UCB"]
+
+    # visualize_al_curves(
+    #     result_files=result_files,
+    #     metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     labels=labels,
+    #     title="Active Learning Curves on Permeability Dataset",
+    #     xlabel="Number of Labeled Samples",
+    #     ylabel="Test $R^2$",
+    #     save_path="./plots/permeability_GNN_Chemprop.pdf",
+    # )
+
+# attentiveFP only
+#     result_files = [
+#         "./results/permeability_AttentiveFP_random_rf/results.json",
+#         "./results/permeability_AttentiveFP_UCB_rf/results.json",
+#         "./results/permeability_AttentiveFP_EI_rf/results.json"
+#     ]
+#     labels = ["AttentiveFP_EI", "AttentiveFP_random", "AttentiveFP_UCB"]
+
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Test $R^2$",
+#         save_path="./plots/permeability_GNN_RF.pdf",
+#     )
+
+#     result_files = [
+#         "./results/permeability_AttentiveFP_random_rf/results.json",
+#         "./results/permeability_AttentiveFP_UCB_rf/results.json",
+#         "./results/permeability_AttentiveFP_EI_rf/results.json"
+#     ]
+#     labels = ["AttentiveFP_EI", "AttentiveFP_random", "AttentiveFP_UCB"]
+
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="retrieval_rate_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Test Retrieval Rate",
+#         save_path="./plots/permeability_GNN_test_retrieval_RF.pdf",
+#     )
+
+#     result_files = [
+#         "./results/permeability_AttentiveFP_random_rf/results.json",
+#         "./results/permeability_AttentiveFP_UCB_rf/results.json",
+#         "./results/permeability_AttentiveFP_EI_rf/results.json"
+#     ]
+#     labels = ["AttentiveFP_EI", "AttentiveFP_random", "AttentiveFP_UCB"]
+
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="top_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Top Retrieval Rate",
+#         save_path="./plots/permeability_GNN_top_retrieval_RF.pdf",
+#     )
+
+#     result_files = [
+#         "./results/permeability_AttentiveFP_random_rf/results.json",
+#         "./results/permeability_AttentiveFP_UCB_rf/results.json",
+#         "./results/permeability_AttentiveFP_EI_rf/results.json"
+#     ]
+#     labels = ["AttentiveFP_EI", "AttentiveFP_random", "AttentiveFP_UCB"]
+
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="scaffold_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Scaffold Retrieval Rate",
+#         save_path="./plots/permeability_GNN_scaffold_retrieval_RF.pdf",
+#     )
+
+
+# # chemprop only
+
+#     result_files = [
+#         "./results/permeability_Chemprop_EI_rf/results.json",
+#         "./results/permeability_Chemprop_UCB_rf/results.json",
+#         "./results/permeability_Chemprop_random_rf/results.json"
+#     ]
+#     labels = ["Chemprop_EI", "Chemprop_UCB", "Chemprop_random"]
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Test $R^2$",
+#         save_path="./plots/permeability_Chemprop_RF.pdf",
+#     )
+
+#     result_files = [
+#         "./results/permeability_Chemprop_EI_rf/results.json",
+#         "./results/permeability_Chemprop_UCB_rf/results.json",
+#         "./results/permeability_Chemprop_random_rf/results.json"
+#     ]
+#     labels = ["Chemprop_EI", "Chemprop_UCB", "Chemprop_random"]
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="retrieval_rate_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Test Retrieval Rate",
+#         save_path="./plots/permeability_Chemprop_test_retrieval_RF.pdf",
+#     )
+
+#     result_files = [
+#         "./results/permeability_Chemprop_EI_rf/results.json",
+#         "./results/permeability_Chemprop_UCB_rf/results.json",
+#         "./results/permeability_Chemprop_random_rf/results.json"
+#     ]
+#     labels = ["Chemprop_EI", "Chemprop_UCB", "Chemprop_random"]
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="top_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Top Retrieval Rate",
+#         save_path="./plots/permeability_Chemprop_top_retrieval_RF.pdf",
+#     )
+
+#     result_files = [
+#         "./results/permeability_Chemprop_EI_rf/results.json",
+#         "./results/permeability_Chemprop_UCB_rf/results.json",
+#         "./results/permeability_Chemprop_random_rf/results.json"
+#     ]
+#     labels = ["Chemprop_EI", "Chemprop_UCB", "Chemprop_random"]
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="scaffold_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Scaffold Retrieval Rate",
+#         save_path="./plots/permeability_Chemprop_scaffold_retrieval_RF.pdf",
+#     )
+
+
+# # attentiveFP fusion
+#     result_files = [
+#         "./results/permeability_AttentiveFP_ecfp_EI_rf/results.json",
+#         "./results/permeability_AttentiveFP_ecfp_random_rf/results.json",
+#         "./results/permeability_AttentiveFP_ecfp_UCB_rf/results.json",
+#         "./results/permeability_AttentiveFP_rdkit_EI_rf/results.json",
+#         "./results/permeability_AttentiveFP_rdkit_random_rf/results.json",
+#         "./results/permeability_AttentiveFP_rdkit_UCB_rf/results.json",
+#     ]
+#     labels = ["AttFP_ecfp_EI", "AttFP_ecfp_random", "AttentiveFP_ecfp_UCB", "AttFP_rdkit_EI", "AttFP_rdkit_random", "AttentiveFP_rdkit_UCB"]
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Test $R^2$",
+#         save_path="./plots/permeability_attentiveFP_fusion_RF.pdf",
+#     )
+
+#     result_files = [
+#         "./results/permeability_AttentiveFP_ecfp_EI_rf/results.json",
+#         "./results/permeability_AttentiveFP_ecfp_random_rf/results.json",
+#         "./results/permeability_AttentiveFP_ecfp_UCB_rf/results.json",
+#         "./results/permeability_AttentiveFP_rdkit_EI_rf/results.json",
+#         "./results/permeability_AttentiveFP_rdkit_random_rf/results.json",
+#         "./results/permeability_AttentiveFP_rdkit_UCB_rf/results.json",
+#     ]
+#     labels = ["AttFP_ecfp_EI", "AttFP_ecfp_random", "AttentiveFP_ecfp_UCB", "AttFP_rdkit_EI", "AttFP_rdkit_random", "AttentiveFP_rdkit_UCB"]
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="retrieval_rate_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Test Retrieval Rate",
+#         save_path="./plots/permeability_attentiveFP_fusion_test_retrieval_RF.pdf",
+#     )
+
+
+#     result_files = [
+#         "./results/permeability_AttentiveFP_ecfp_EI_rf/results.json",
+#         "./results/permeability_AttentiveFP_ecfp_random_rf/results.json",
+#         "./results/permeability_AttentiveFP_ecfp_UCB_rf/results.json",
+#         "./results/permeability_AttentiveFP_rdkit_EI_rf/results.json",
+#         "./results/permeability_AttentiveFP_rdkit_random_rf/results.json",
+#         "./results/permeability_AttentiveFP_rdkit_UCB_rf/results.json",
+#     ]
+#     labels = ["AttFP_ecfp_EI", "AttFP_ecfp_random", "AttentiveFP_ecfp_UCB", "AttFP_rdkit_EI", "AttFP_rdkit_random", "AttentiveFP_rdkit_UCB"]
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="top_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Top Retrieval Rate",
+#         save_path="./plots/permeability_attentiveFP_fusion_top_retrieval_RF.pdf",
+#     )
+
+#     result_files = [
+#         "./results/permeability_AttentiveFP_ecfp_EI_rf/results.json",
+#         "./results/permeability_AttentiveFP_ecfp_random_rf/results.json",
+#         "./results/permeability_AttentiveFP_ecfp_UCB_rf/results.json",
+#         "./results/permeability_AttentiveFP_rdkit_EI_rf/results.json",
+#         "./results/permeability_AttentiveFP_rdkit_random_rf/results.json",
+#         "./results/permeability_AttentiveFP_rdkit_UCB_rf/results.json",
+#     ]
+#     labels = ["AttFP_ecfp_EI", "AttFP_ecfp_random", "AttentiveFP_ecfp_UCB", "AttFP_rdkit_EI", "AttFP_rdkit_random", "AttentiveFP_rdkit_UCB"]
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="scaffold_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Scaffold Retrieval Rate",
+#         save_path="./plots/permeability_attentiveFP_fusion_scaffold_retrieval_RF.pdf",
+#     )
+
+
+# # chemprop fusion
+
+#     result_files = [
+#         "./results/permeability_Chemprop_ecfp_EI_rf/results.json",
+#         "./results/permeability_Chemprop_ecfp_random_rf/results.json",
+#         "./results/permeability_Chemprop_ecfp_UCB_rf/results.json",
+#         "./results/permeability_Chemprop_rdkit_EI_rf/results.json",
+#         "./results/permeability_Chemprop_rdkit_random_rf/results.json",
+#         "./results/permeability_Chemprop_rdkit_UCB_rf/results.json",
+#     ]
+#     labels = ["Chemprop_ecfp_EI", "Chemprop_ecfp_random", "Chemprop_ecfp_UCB", "Chemprop_rdkit_EI", "Chemprop_rdkit_random", "Chemprop_rdkit_UCB"]
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Test $R^2$",
+#         save_path="./plots/permeability_Chemprop_fusion_RF.pdf",
+#     )
+
+
+#     result_files = [
+#         "./results/permeability_Chemprop_ecfp_EI_rf/results.json",
+#         "./results/permeability_Chemprop_ecfp_random_rf/results.json",
+#         "./results/permeability_Chemprop_ecfp_UCB_rf/results.json",
+#         "./results/permeability_Chemprop_rdkit_EI_rf/results.json",
+#         "./results/permeability_Chemprop_rdkit_random_rf/results.json",
+#         "./results/permeability_Chemprop_rdkit_UCB_rf/results.json",
+#     ]
+#     labels = ["Chemprop_ecfp_EI", "Chemprop_ecfp_random", "Chemprop_ecfp_UCB", "Chemprop_rdkit_EI", "Chemprop_rdkit_random", "Chemprop_rdkit_UCB"]
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="retrieval_rate_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Test Retrieval Rate",
+#         save_path="./plots/permeability_Chemprop_fusion_RF_test_retrieval.pdf",
+#     )
+
+#     result_files = [
+#         "./results/permeability_Chemprop_ecfp_EI_rf/results.json",
+#         "./results/permeability_Chemprop_ecfp_random_rf/results.json",
+#         "./results/permeability_Chemprop_ecfp_UCB_rf/results.json",
+#         "./results/permeability_Chemprop_rdkit_EI_rf/results.json",
+#         "./results/permeability_Chemprop_rdkit_random_rf/results.json",
+#         "./results/permeability_Chemprop_rdkit_UCB_rf/results.json",
+#     ]
+#     labels = ["Chemprop_ecfp_EI", "Chemprop_ecfp_random", "Chemprop_ecfp_UCB", "Chemprop_rdkit_EI", "Chemprop_rdkit_random", "Chemprop_rdkit_UCB"]
+#     visualize_al_curves(
+#         result_files=result_files,
+#         metric_key="top_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+#         labels=labels,
+#         title="Active Learning Curves on Permeability Dataset",
+#         xlabel="Number of Labeled Samples",
+#         ylabel="Top Retrieval Rate",
+#         save_path="./plots/permeability_Chemprop_fusion_RF_top_retrieval.pdf",
+#     )
+
+    # result_files = [
+    #     "./results/permeability_Chemprop_ecfp_EI_rf/results.json",
+    #     "./results/permeability_Chemprop_ecfp_random_rf/results.json",
+    #     "./results/permeability_Chemprop_ecfp_UCB_rf/results.json",
+    #     "./results/permeability_Chemprop_rdkit_EI_rf/results.json",
+    #     "./results/permeability_Chemprop_rdkit_random_rf/results.json",
+    #     "./results/permeability_Chemprop_rdkit_UCB_rf/results.json",
+    # ]
+    # labels = ["Chemprop_ecfp_EI", "Chemprop_ecfp_random", "Chemprop_ecfp_UCB", "Chemprop_rdkit_EI", "Chemprop_rdkit_random", "Chemprop_rdkit_UCB"]
     # visualize_al_curves(
     #     result_files=result_files,
     #     metric_key="scaffold_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
     #     labels=labels,
-    #     title="Active Learning Curves on Lipo Dataset",
+    #     title="Active Learning Curves on Permeability Dataset",
     #     xlabel="Number of Labeled Samples",
     #     ylabel="Scaffold Retrieval Rate",
-    #     save_path="./plots/Lipo_chemprop_scaffold.pdf",
+    #     save_path="./plots/permeability_Chemprop_fusion_RF_scaffold_retrieval.pdf",
     # )
+
+    # result_files = [
+    #     "./results/permeability_Chemprop_EI_gp/results.json",
+    #     "./results/permeability_Chemprop_UCB_gp/results.json",
+    #     "./results/permeability_Chemprop_random_gp/results.json",
+    # ]
+    # labels = ["Chemprop_EI_gp", "Chemprop_UCB_gp", "Chemprop_random_gp"]
+    # visualize_al_curves(
+    #     result_files=result_files,
+    #     metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     labels=labels,
+    #     title="Active Learning Curves on Permeability Dataset, EXP A",
+    #     xlabel="Number of Labeled Samples",
+    #     ylabel="Test $R^2$",
+    #     save_path="./plots/permeability_Chemprop_exp_A.pdf",
+    # )
+
+    # result_files = [
+    #     "./results/permeability_Chemprop_EI_gp/results.json",
+    #     "./results/permeability_Chemprop_UCB_gp/results.json",
+    #     "./results/permeability_Chemprop_random_gp/results.json",
+    # ]
+    # labels = ["Chemprop_EI_gp", "Chemprop_UCB_gp", "Chemprop_random_gp"]
+    # visualize_al_curves(
+    #     result_files=result_files,
+    #     metric_key="retrieval_rate_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     labels=labels,
+    #     title="Active Learning Curves on Permeability Dataset, EXP A",
+    #     xlabel="Number of Labeled Samples",
+    #     ylabel="Test Retrieval Rate",
+    #     save_path="./plots/permeability_Chemprop_retrieval_rate_test_exp_A.pdf",
+    # )
+
+    # result_files = [
+    #     "./results/permeability_Chemprop_EI_gp/results.json",
+    #     "./results/permeability_Chemprop_UCB_gp/results.json",
+    #     "./results/permeability_Chemprop_random_gp/results.json",
+    # ]
+    # labels = ["Chemprop_EI_gp", "Chemprop_UCB_gp", "Chemprop_random_gp"]
+    # visualize_al_curves(
+    #     result_files=result_files,
+    #     metric_key="top_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     labels=labels,
+    #     title="Active Learning Curves on Permeability Dataset, EXP A",
+    #     xlabel="Number of Labeled Samples",
+    #     ylabel="Test Top Retrieval Rate",
+    #     save_path="./plots/permeability_Chemprop_top_retrieval_exp_A.pdf",
+    # )
+
+    # result_files = [
+    #     "./results/permeability_Chemprop_EI_gp/results.json",
+    #     "./results/permeability_Chemprop_UCB_gp/results.json",
+    #     "./results/permeability_Chemprop_random_gp/results.json",
+    # ]
+    # labels = ["Chemprop_EI_gp", "Chemprop_UCB_gp", "Chemprop_random_gp"]
+    # visualize_al_curves(
+    #     result_files=result_files,
+    #     metric_key="scaffold_retrieval",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     labels=labels,
+    #     title="Active Learning Curves on Permeability Dataset, EXP A",
+    #     xlabel="Number of Labeled Samples",
+    #     ylabel="Test Scaffold Retrieval Rate",
+    #     save_path="./plots/permeability_Chemprop_scaffold_retrieval_exp_A.pdf",
+    # )
+    # visualize_al_curves(
+    #     result_files=result_files,
+    #     metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
+    #     labels=labels,
+    #     title="Active Learning Curves on Lipo Dataset",
+    #     xlabel="Number of Labeled Samples",
+    #     ylabel="Test $R^2$",
+    #     save_path="./plots/Lipo_chemprop_r2.pdf",
+    # )
+
+    result_files = [
+        "./results/permeability_ecfp_random_rf/results.json",
+        "./results/permeability_Chemprop_random_rf/results.json",
+        "./results/permeability_rdkit_random_rf/results.json",
+        "./results/permeability_AttentiveFP_random_rf/results.json",
+        "./results/permeability_Chemprop_ecfp_random_rf/results.json",
+        "./results/permeability_Chemprop_rdkit_random_rf/results.json",
+        "./results/permeability_AttentiveFP_ecfp_random_rf/results.json",
+        "./results/permeability_AttentiveFP_rdkit_random_rf/results.json"
+    ]
+    labels = ["Ecfp_random_rf", "Chemprop_random_rf", "Rdkit_random_rf", "AttentiveFP_random_rf", "Chemprop_ecfp_random_rf", "Chemprop_rdkit_random_rf", "AttentiveFP_ecfp_random_rf", "AttentiveFP_rdkit_random_rf"]
     visualize_al_curves(
         result_files=result_files,
         metric_key="R2_test",  # R2_test, RMSE_test, retrieval_rate_test, top_retrieval, scaffold_retrieval
         labels=labels,
-        title="Active Learning Curves on Permeability Dataset",
+        title="Active Learning Curves on Permeability Dataset, Updated Hyperparameters",
         xlabel="Number of Labeled Samples",
         ylabel="Test $R^2$",
-        save_path="./plots/permeability_chemprop_rf_r2.pdf",
+        save_path="./plots/permeability_all_random_rf.pdf",
     )
