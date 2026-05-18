@@ -37,8 +37,8 @@ def load_permeability_split(repr_1, repr_2, split_mode, seed, val_ratio):
     builder = MoleculeDatasetBuilder(
         repr_1=repr_1,
         repr_2=repr_2,
-        custom_trainval="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/train_scaffold_split.csv",
-        custom_test="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/test_scaffold_split.csv",
+        custom_trainval="./data/train_scaffold_split.csv",
+        custom_test="./data/test_scaffold_split.csv",
     )
 
     trainval_set, test_set = builder.build()

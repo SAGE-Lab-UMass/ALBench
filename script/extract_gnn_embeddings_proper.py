@@ -46,8 +46,8 @@ def main():
     builder = MoleculeDatasetBuilder(
         repr_1=args.gnn_repr,
         repr_2=args.sec_repr,
-        custom_trainval="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/train_scaffold_split.csv",
-        custom_test="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/test_scaffold_split.csv",
+        custom_trainval="./data/train_scaffold_split.csv",
+        custom_test="./data/test_scaffold_split.csv",
     )
     trainval_set, test_set = builder.build()
 

@@ -53,9 +53,9 @@ def main():
 
     # permeability split files (match train.py)
     ap.add_argument("--custom_trainval", type=str,
-                    default="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/train_scaffold_split.csv")
+                    default="./data/train_scaffold_split.csv")
     ap.add_argument("--custom_test", type=str,
-                    default="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/test_scaffold_split.csv")
+                    default="./data/test_scaffold_split.csv")
 
     args = ap.parse_args()
     os.makedirs(args.gnn_save_dir, exist_ok=True)
