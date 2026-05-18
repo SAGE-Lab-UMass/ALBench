@@ -118,7 +118,9 @@ def run_active_learning(X_pool, y_pool, X_val, y_val, X_test, y_test,
     labeled_idx = list(init_idx)
     unlabeled_idx = [i for i in range(X_pool.shape[0]) if i not in labeled_idx]
 
-    print("Data representation shape:", X_pool.shape)
+    print("Train representation shape:", X_pool.shape)
+    print("Val representation shape:", X_val.shape)
+    print("Test representation shape:", X_test.shape)
 
     # top_retrieval, scaffold_retrieval
     top_idx = np.argsort(y_pool)[:n_batch]
@@ -132,6 +134,10 @@ def run_active_learning(X_pool, y_pool, X_val, y_val, X_test, y_test,
     for it in range(n_iterations):
         X_train_al = X_pool[labeled_idx]
         y_train_al = y_pool[labeled_idx]
+
+        if it == n_iterations - 1:
+            print("Total trained samples used:", len(X_train_al))
+            print("Total trained scaffolds used:", len(set(smiles_pool.iloc[labeled_idx].apply(get_scaffold))))
 
         sg_model, pca_model, _ = train_surrogate_model(
             X_train=X_train_al, X_val=X_val,
