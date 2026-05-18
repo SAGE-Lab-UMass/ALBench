@@ -5,14 +5,83 @@ from sklearn.gaussian_process.kernels import RBF, WhiteKernel
 from sklearn.cluster import KMeans
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import r2_score, root_mean_squared_error
+from rdkit import DataStructs
 
 from data_tools.dataset import get_scaffold
 from model.GNN_pipeline import run_GNN_on_round
+from model.RF_committee import RandomForestCommittee
 from acquisition.acq_func import (acquisition_random,
                                   acquisition_greedy,
                                   acquisition_ucb,
                                   acquisition_ei,
-                                  acquisition_pi)
+                                  acquisition_pi,
+                                  acquisition_entropy_gaussian,
+                                  acquisition_maxsim_novelty_ecfp,
+                                  acquisition_novelty_uncertainty_ecfp,
+                                  acquisition_novelty_uncertainty_addition,
+                                  acquisition_variance_reduction_gp,
+                                  acquisition_novelty_variance_reduction_ecfp,
+                                  acquisition_novelty_uncertainty_filter,
+                                  acquisition_variance_reduction_novelty_ecfp
+                                  )
+
+
+
+def batch_test_tanimoto_stats(selected_idx, X_pool_ecfp, X_test_ecfp):
+    """
+    For selected training-pool molecules, compute closeness to the test distribution.
+
+    Similarity = max Tanimoto similarity to any test molecule.
+    Distance = 1 - similarity.
+    """
+    if X_pool_ecfp is None or X_test_ecfp is None:
+        return {
+            "batch_mean_nn_test_tanimoto_sim": None,
+            "batch_mean_nn_test_tanimoto_dist": None,
+            "batch_median_nn_test_tanimoto_dist": None,
+            "batch_min_nn_test_tanimoto_dist": None,
+            "batch_q10_nn_test_tanimoto_dist": None,
+            "batch_q25_nn_test_tanimoto_dist": None,
+            "batch_max_nn_test_tanimoto_sim": None,
+            "batch_top5_mean_nn_test_tanimoto_sim": None,
+            "batch_top10_mean_nn_test_tanimoto_sim": None,
+            "batch_frac_nn_test_sim_ge_0p4": None,
+            "batch_frac_nn_test_sim_ge_0p5": None,
+            "batch_frac_nn_test_sim_ge_0p6": None,
+        }
+
+    nn_sims = []
+
+    for i in selected_idx:
+        sims = DataStructs.BulkTanimotoSimilarity(X_pool_ecfp[i], X_test_ecfp)
+        nn_sims.append(max(sims))
+
+    nn_sims = np.array(nn_sims)
+    nn_dists = 1.0 - nn_sims
+
+    sims_sorted_desc = np.sort(nn_sims)[::-1]
+
+    k5 = min(5, len(sims_sorted_desc))
+    k10 = min(10, len(sims_sorted_desc))
+
+    return {
+        "batch_mean_nn_test_tanimoto_sim": float(np.mean(nn_sims)),
+        "batch_mean_nn_test_tanimoto_dist": float(np.mean(nn_dists)),
+        "batch_median_nn_test_tanimoto_dist": float(np.median(nn_dists)),
+
+        # Tail metrics: does this batch contain very test-like molecules?
+        "batch_min_nn_test_tanimoto_dist": float(np.min(nn_dists)),
+        "batch_q10_nn_test_tanimoto_dist": float(np.quantile(nn_dists, 0.10)),
+        "batch_q25_nn_test_tanimoto_dist": float(np.quantile(nn_dists, 0.25)),
+        "batch_max_nn_test_tanimoto_sim": float(np.max(nn_sims)),
+        "batch_top5_mean_nn_test_tanimoto_sim": float(np.mean(sims_sorted_desc[:k5])),
+        "batch_top10_mean_nn_test_tanimoto_sim": float(np.mean(sims_sorted_desc[:k10])),
+
+        # Threshold metrics: how many selected molecules are meaningfully close?
+        "batch_frac_nn_test_sim_ge_0p4": float(np.mean(nn_sims >= 0.4)),
+        "batch_frac_nn_test_sim_ge_0p5": float(np.mean(nn_sims >= 0.5)),
+        "batch_frac_nn_test_sim_ge_0p6": float(np.mean(nn_sims >= 0.6)),
+    }
 
 
 # Surrogate model training
@@ -35,11 +104,27 @@ def train_surrogate_model(X_train, X_val, y_train, y_val,
         kernel = RBF(length_scale=1.0, length_scale_bounds=(1e-2, 1e2)) + WhiteKernel(noise_level=1.0)
         sg_model = GaussianProcessRegressor(kernel=kernel, n_restarts_optimizer=3, random_state=random_state, alpha=1e-3)
     elif model_type == "rf":
+        sg_model = RandomForestCommittee(
+            n_forests=30,
+            n_estimators=50,
+            max_depth=12,
+            min_samples_split=20,
+            min_samples_leaf=8,
+            max_features='0.8',
+            bootstrap=True,
+            forest_bootstrap_size=0.7,
+            random_state=random_state
+        )
+    elif model_type == "rf_single":
         sg_model = RandomForestRegressor(
-            n_estimators=300,
-            max_depth=None,
+            n_estimators=1200,
+            max_depth=12,
+            min_samples_split=20,
+            min_samples_leaf=8,
+            max_features='sqrt',
+            bootstrap=True,
             random_state=random_state,
-            n_jobs=-1,
+            n_jobs=-1
         )
     sg_model.fit(X_train_pca, y_train_sub)
 
@@ -62,6 +147,21 @@ def rf_predict_mean_std(rf_model, X):
     return mean, std
 
 
+def rf_predict_mean_std_committee(rf_committee, X):
+    """
+    Approximate predictive mean and std from a RandomForestCommittee
+    using the per-forest predictions.
+    """
+    # shape: (n_forests, n_samples)
+    all_forest_preds = np.stack(
+        [rf.predict(X) for rf in rf_committee.forests],
+        axis=0
+    )
+    mean = np.mean(all_forest_preds, axis=0)
+    std = np.std(all_forest_preds, axis=0)
+    return mean, std
+
+
 def select_diverse_initial(X, n_samples, seed):
     if n_samples >= X.shape[0]:
         return np.arange(X.shape[0])
@@ -77,45 +177,195 @@ def select_diverse_initial(X, n_samples, seed):
 
 def retrieval_rate(sg_model, model_type, X_test, y_test,
                    strategy, n_select, k_top,
-                   y_best=None, beta=2.0, xi=0.01):
+                   y_best=None, beta=2.0, xi=0.01,
+                   X_pool_ecfp=None, X_test_ecfp=None,
+                   labeled_idx=None, weight_novelty=0.5,
+                   novelty_top_k=None):
     """
     Compute retrieval rate on the test set:
-        - Top-K is determined by sorting y_test from high to low
+        - Top-K is determined by sorting y_test from low to high
         - Select n_select samples from test set using the current model + acquisition function
         - Return the proportion of hits in Top-K
+
+    For novelty-based strategies:
+        - X_pool_ecfp corresponds to fingerprints of the *training pool*
+        - X_test_ecfp corresponds to fingerprints of the *test candidates*
+        - labeled_idx refers to indices in the training pool
     """
-    # Top-K X_test
     K = min(k_top, len(y_test))
-    # topk_idx = np.argsort(y_test)[::-1][:K]  # Descending order
-    topk_idx = np.argsort(y_test)[:K]  # Ascending order
+    topk_idx = np.argsort(y_test)[:K]
     topk_set = set(topk_idx.tolist())
 
     unlabeled_idx = np.arange(len(y_test))
+
     if model_type == "gp":
         mean, std = sg_model.predict(X_test, return_std=True)
     elif model_type == "rf":
+        mean, std = rf_predict_mean_std_committee(sg_model, X_test)
+    elif model_type == "rf_single":
         mean, std = rf_predict_mean_std(sg_model, X_test)
+    else:
+        raise ValueError(f"Unsupported model_type: {model_type}")
 
     if strategy == 'random':
         new_idx = acquisition_random(unlabeled_idx, n_select)
+
     elif strategy == 'greedy':
         new_idx = acquisition_greedy(mean, unlabeled_idx, n_select)
+
     elif strategy == 'UCB':
         new_idx = acquisition_ucb(mean, std, unlabeled_idx, n_select, beta=beta)
-    elif strategy == 'EI':
+
+    elif strategy == 'ei':
         new_idx = acquisition_ei(mean, std, y_best, unlabeled_idx, n_select, xi=xi)
-    elif strategy == 'PI':
+
+    elif strategy == 'pi':
         new_idx = acquisition_pi(mean, std, y_best, unlabeled_idx, n_select, xi=xi)
+
+    elif strategy == 'entropy':
+        new_idx = acquisition_entropy_gaussian(std, unlabeled_idx, n_select)
+
+    elif strategy == 'variance_reduction':
+        if model_type != "gp":
+            raise ValueError("variance_reduction is only implemented for model_type='gp'.")
+        new_idx = acquisition_variance_reduction_gp(
+            gp_model=sg_model,
+            X_unlabeled=X_test,
+            unlabeled_idx=unlabeled_idx,
+            batch_size=n_select,
+            tau2=sg_model.kernel_.k2.noise_level,
+        )
+
+    elif strategy == 'novelty':
+        if X_pool_ecfp is None or X_test_ecfp is None:
+            raise ValueError("novelty acquisition requires both X_pool_ecfp and X_test_ecfp.")
+        if labeled_idx is None:
+            raise ValueError("novelty acquisition requires labeled_idx.")
+
+        fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+        fps_unlabeled = list(X_test_ecfp)
+
+        new_idx = acquisition_maxsim_novelty_ecfp(
+            fps_labeled,
+            fps_unlabeled,
+            unlabeled_idx,
+            n_select
+        )
+    elif strategy == 'novelty_uncertainty':
+        if X_pool_ecfp is None or X_test_ecfp is None:
+            raise ValueError("novelty_uncertainty acquisition requires both X_pool_ecfp and X_test_ecfp.")
+        if labeled_idx is None:
+            raise ValueError("novelty_uncertainty acquisition requires labeled_idx.")
+
+        fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+        fps_unlabeled = list(X_test_ecfp)
+
+        new_idx = acquisition_novelty_uncertainty_ecfp(
+            std=std,
+            fps_labeled=fps_labeled,
+            fps_unlabeled=fps_unlabeled,
+            unlabeled_idx=unlabeled_idx,
+            batch_size=n_select,
+        )
+
+    elif strategy == 'novelty_uncertainty_addition':
+        if X_pool_ecfp is None or X_test_ecfp is None:
+            raise ValueError("novelty_uncertainty_addition acquisition requires both X_pool_ecfp and X_test_ecfp.")
+        if labeled_idx is None:
+            raise ValueError("novelty_uncertainty_addition acquisition requires labeled_idx.")
+
+        fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+        fps_unlabeled = list(X_test_ecfp)
+
+        new_idx = acquisition_novelty_uncertainty_addition(
+            std=std,
+            fps_labeled=fps_labeled,
+            fps_unlabeled=fps_unlabeled,
+            unlabeled_idx=unlabeled_idx,
+            batch_size=n_select,
+            weight_novelty=weight_novelty,
+        )
+
+    elif strategy == 'novelty_variance_reduction':
+        if model_type != "gp":
+            raise ValueError("novelty_variance_reduction is only implemented for model_type='gp'.")
+        if X_pool_ecfp is None or X_test_ecfp is None:
+            raise ValueError("novelty_variance_reduction acquisition requires both X_pool_ecfp and X_test_ecfp.")
+        if labeled_idx is None:
+            raise ValueError("novelty_variance_reduction acquisition requires labeled_idx.")
+        if novelty_top_k is None:
+            raise ValueError("novelty_variance_reduction acquisition requires novelty_top_k.")
+
+        fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+        fps_unlabeled = list(X_test_ecfp)
+
+        new_idx = acquisition_novelty_variance_reduction_ecfp(
+            gp_model=sg_model,
+            X_unlabeled=X_test,
+            fps_labeled=fps_labeled,
+            fps_unlabeled=fps_unlabeled,
+            unlabeled_idx=unlabeled_idx,
+            batch_size=n_select,
+            tau2=sg_model.kernel_.k2.noise_level,
+            prefilter_k=novelty_top_k,
+        )
+    elif strategy == 'variance_reduction_novelty':
+        if model_type != "gp":
+            raise ValueError("variance_reduction_novelty is only implemented for model_type='gp'.")
+        if X_pool_ecfp is None or X_test_ecfp is None:
+            raise ValueError("variance_reduction_novelty acquisition requires both X_pool_ecfp and X_test_ecfp.")
+        if labeled_idx is None:
+            raise ValueError("variance_reduction_novelty acquisition requires labeled_idx.")
+        if novelty_top_k is None:
+            raise ValueError("variance_reduction_novelty acquisition requires novelty_top_k.")
+
+        fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+        fps_unlabeled = list(X_test_ecfp)
+
+        new_idx = acquisition_variance_reduction_novelty_ecfp(
+            gp_model=sg_model,
+            X_unlabeled=X_test,
+            fps_labeled=fps_labeled,
+            fps_unlabeled=fps_unlabeled,
+            unlabeled_idx=unlabeled_idx,
+            batch_size=n_select,
+            tau2=sg_model.kernel_.k2.noise_level,
+            prefilter_k=novelty_top_k,
+        )
+    elif strategy == 'novelty_uncertainty_filter':
+        if model_type != "gp":
+            raise ValueError("novelty_uncertainty_filter is only implemented for model_type='gp'.")
+        if X_pool_ecfp is None or X_test_ecfp is None:
+            raise ValueError("novelty_uncertainty_filter acquisition requires both X_pool_ecfp and X_test_ecfp.")
+        if labeled_idx is None:
+            raise ValueError("novelty_uncertainty_filter acquisition requires labeled_idx.")
+        if novelty_top_k is None:
+            raise ValueError("novelty_uncertainty_filter acquisition requires novelty_top_k.")
+
+        fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+        fps_unlabeled = list(X_test_ecfp)
+
+        new_idx = acquisition_novelty_uncertainty_filter(
+            gp_model=sg_model,
+            X_unlabeled=X_test,
+            fps_labeled=fps_labeled,
+            fps_unlabeled=fps_unlabeled,
+            unlabeled_idx=unlabeled_idx,
+            batch_size=n_select,
+            prefilter_k=novelty_top_k,
+        )
+
     else:
         raise ValueError(f"Unknown strategy: {strategy}")
 
     hit = sum(int(i) in topk_set for i in new_idx)
     return float(hit) / float(len(new_idx)) if len(new_idx) > 0 else 0.0
 
-
 def run_active_learning(X_pool, y_pool, X_val, y_val, X_test, y_test,
-                           smiles_pool, model_type, seed, strategy='EI',
-                           n_initial=200, n_iterations=15, n_batch=50):
+                           smiles_pool, model_type, seed, strategy='ei',
+                           n_initial=200, n_iterations=15, n_batch=50,
+                           X_pool_ecfp=None, X_test_ecfp=None,
+                           weight_novelty=0.5, novelty_top_k=None):
     np.random.seed(seed)
     init_idx = np.random.choice(len(X_pool), n_initial, replace=False)
     labeled_idx = list(init_idx)
@@ -155,7 +405,7 @@ def run_active_learning(X_pool, y_pool, X_val, y_val, X_test, y_test,
         rmse_test = root_mean_squared_error(y_test, y_pred_test)
         r2_test = r2_score(y_test, y_pred_test)
 
-        y_best = np.min(y_train_al) if (strategy == 'EI' or strategy == 'PI') else None
+        y_best = np.min(y_train_al) if (strategy == 'ei' or strategy == 'pi') else None
         retrieval_rate_test = retrieval_rate(
             sg_model=sg_model,
             model_type=model_type,
@@ -167,6 +417,11 @@ def run_active_learning(X_pool, y_pool, X_val, y_val, X_test, y_test,
             y_best=y_best,
             beta=2.0,
             xi=0.01,
+            X_pool_ecfp=X_pool_ecfp,
+            X_test_ecfp=X_test_ecfp,
+            labeled_idx=labeled_idx,
+            weight_novelty=weight_novelty,
+            novelty_top_k=novelty_top_k,
         )
 
         # top_retrieval and scaffold_retrieval percentage rate during AL
@@ -201,6 +456,8 @@ def run_active_learning(X_pool, y_pool, X_val, y_val, X_test, y_test,
         if model_type == "gp":
             mean, std = sg_model.predict(X_unl_pca, return_std=True)
         elif model_type == "rf":
+            mean, std = rf_predict_mean_std_committee(sg_model, X_unl_pca)
+        elif model_type == "rf_single":
             mean, std = rf_predict_mean_std(sg_model, X_unl_pca)
 
         # Extend acquisition functions here
@@ -210,12 +467,146 @@ def run_active_learning(X_pool, y_pool, X_val, y_val, X_test, y_test,
             new_idx = acquisition_greedy(mean, unlabeled_idx, n_batch)
         elif strategy == 'UCB':
             new_idx = acquisition_ucb(mean, std, unlabeled_idx, n_batch, beta=2.0)
-        elif strategy == 'EI':
+        elif strategy == 'ei':
             new_idx = acquisition_ei(mean, std, y_best, unlabeled_idx, n_batch, xi=0.01)
-        elif strategy == 'PI':
+        elif strategy == 'pi':
             new_idx = acquisition_pi(mean, std, y_best, unlabeled_idx, n_batch, xi=0.01)
+        elif strategy == 'entropy':
+            new_idx = acquisition_entropy_gaussian(std, unlabeled_idx, n_batch)
+        elif strategy == 'variance_reduction':
+            if model_type != "gp":
+                raise ValueError("variance_reduction is only implemented for model_type='gp'.")
+            new_idx = acquisition_variance_reduction_gp(
+                gp_model=sg_model,
+                X_unlabeled=X_unl_pca,
+                unlabeled_idx=unlabeled_idx,
+                batch_size=n_batch,
+                tau2=sg_model.kernel_.k2.noise_level,
+            )
+        elif strategy == "novelty":
+            if X_pool_ecfp is None:
+                raise ValueError("novelty acquisition requires X_pool_ecfp (list of RDKit BitVects).")
+
+            fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+            fps_unlabeled = [X_pool_ecfp[i] for i in unlabeled_idx]
+
+            new_idx = acquisition_maxsim_novelty_ecfp(
+                fps_labeled,
+                fps_unlabeled,
+                unlabeled_idx,
+                n_batch
+            )
+        elif strategy == 'novelty_uncertainty':
+            if X_pool_ecfp is None:
+                raise ValueError("novelty_uncertainty acquisition requires X_pool_ecfp.")
+            if labeled_idx is None:
+                raise ValueError("novelty_uncertainty acquisition requires labeled_idx.")
+
+            fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+            fps_unlabeled = [X_pool_ecfp[i] for i in unlabeled_idx]
+
+            new_idx = acquisition_novelty_uncertainty_ecfp(
+                std=std,
+                fps_labeled=fps_labeled,
+                fps_unlabeled=fps_unlabeled,
+                unlabeled_idx=unlabeled_idx,
+                batch_size=n_batch,
+            )
+        elif strategy == 'novelty_uncertainty_addition':
+            if X_pool_ecfp is None:
+                raise ValueError("novelty_uncertainty_addition acquisition requires X_pool_ecfp.")
+            if labeled_idx is None:
+                raise ValueError("novelty_uncertainty_addition acquisition requires labeled_idx.")
+
+            fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+            fps_unlabeled = [X_pool_ecfp[i] for i in unlabeled_idx]
+
+            new_idx = acquisition_novelty_uncertainty_addition(
+                std=std,
+                fps_labeled=fps_labeled,
+                fps_unlabeled=fps_unlabeled,
+                unlabeled_idx=unlabeled_idx,
+                batch_size=n_batch,
+                weight_novelty=weight_novelty,
+            )
+        elif strategy == 'novelty_variance_reduction':
+            if model_type != "gp":
+                raise ValueError("novelty_variance_reduction is only implemented for model_type='gp'.")
+            if X_pool_ecfp is None:
+                raise ValueError("novelty_variance_reduction acquisition requires X_pool_ecfp.")
+            if labeled_idx is None:
+                raise ValueError("novelty_variance_reduction acquisition requires labeled_idx.")
+            if novelty_top_k is None:
+                raise ValueError("novelty_variance_reduction acquisition requires novelty_top_k.")
+
+            fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+            fps_unlabeled = [X_pool_ecfp[i] for i in unlabeled_idx]
+
+            new_idx = acquisition_novelty_variance_reduction_ecfp(
+                gp_model=sg_model,
+                X_unlabeled=X_unl_pca,
+                fps_labeled=fps_labeled,
+                fps_unlabeled=fps_unlabeled,
+                unlabeled_idx=unlabeled_idx,
+                batch_size=n_batch,
+                tau2=sg_model.kernel_.k2.noise_level,
+                prefilter_k=novelty_top_k,
+            )
+        elif strategy == 'variance_reduction_novelty':
+            if model_type != "gp":
+                raise ValueError("variance_reduction_novelty is only implemented for model_type='gp'.")
+            if X_pool_ecfp is None:
+                raise ValueError("variance_reduction_novelty acquisition requires X_pool_ecfp.")
+            if labeled_idx is None:
+                raise ValueError("variance_reduction_novelty acquisition requires labeled_idx.")
+            if novelty_top_k is None:
+                raise ValueError("variance_reduction_novelty acquisition requires novelty_top_k.")
+
+            fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+            fps_unlabeled = [X_pool_ecfp[i] for i in unlabeled_idx]
+
+            new_idx = acquisition_variance_reduction_novelty_ecfp(
+                gp_model=sg_model,
+                X_unlabeled=X_unl_pca,
+                fps_labeled=fps_labeled,
+                fps_unlabeled=fps_unlabeled,
+                unlabeled_idx=unlabeled_idx,
+                batch_size=n_batch,
+                tau2=sg_model.kernel_.k2.noise_level,
+                prefilter_k=novelty_top_k,
+            )
+        elif strategy == 'novelty_uncertainty_filter':
+            if model_type != "gp":
+                raise ValueError("novelty_uncertainty_filter is only implemented for model_type='gp'.")
+            if X_pool_ecfp is None:
+                raise ValueError("novelty_uncertainty_filter acquisition requires X_pool_ecfp.")
+            if labeled_idx is None:
+                raise ValueError("novelty_uncertainty_filter acquisition requires labeled_idx.")
+            if novelty_top_k is None:
+                raise ValueError("novelty_uncertainty_filter acquisition requires novelty_top_k.")
+
+            fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+            fps_unlabeled = [X_pool_ecfp[i] for i in unlabeled_idx]
+
+            new_idx = acquisition_novelty_uncertainty_filter(
+                gp_model=sg_model,
+                X_unlabeled=X_unl_pca,
+                fps_labeled=fps_labeled,
+                fps_unlabeled=fps_unlabeled,
+                unlabeled_idx=unlabeled_idx,
+                batch_size=n_batch,
+                prefilter_k=novelty_top_k,
+            )
         else:
             raise ValueError(f"Unknown strategy: {strategy}")
+
+        test_dist_stats = batch_test_tanimoto_stats(
+            selected_idx=new_idx,
+            X_pool_ecfp=X_pool_ecfp,
+            X_test_ecfp=X_test_ecfp,
+        )
+
+        history[-1].update(test_dist_stats)
 
         labeled_idx.extend(new_idx)
         unlabeled_idx = [i for i in unlabeled_idx if i not in new_idx]
@@ -225,8 +616,10 @@ def run_active_learning(X_pool, y_pool, X_val, y_val, X_test, y_test,
 
 def run_GNN_active_learning(train_list, val_list, test_list, smiles_pool, model_type,
                                save_dir, GNN="Chemprop", epochs=50, batch_size=50,
-                               sec_repr=None, seed=42, strategy='EI',
-                               n_initial=200, n_iterations=15, n_batch=50):
+                               sec_repr=None, seed=42, strategy='ei',
+                               n_initial=200, n_iterations=15, n_batch=50,
+                               X_pool_ecfp=None, X_test_ecfp=None,
+                               weight_novelty=0.5, novelty_top_k=None):
     np.random.seed(seed)
     init_idx = np.random.choice(len(train_list), n_initial, replace=False)
     labeled_idx = list(init_idx)
@@ -275,7 +668,7 @@ def run_GNN_active_learning(train_list, val_list, test_list, smiles_pool, model_
         rmse_test = root_mean_squared_error(y_test, y_pred_test)
         r2_test = r2_score(y_test, y_pred_test)
 
-        y_best = np.min(y_train_al) if strategy == 'EI' else None
+        y_best = np.min(y_train_al) if strategy == 'ei' else None
         retrieval_rate_test = retrieval_rate(
             sg_model=sg_model,
             model_type=model_type,
@@ -287,6 +680,11 @@ def run_GNN_active_learning(train_list, val_list, test_list, smiles_pool, model_
             y_best=y_best,
             beta=2.0,
             xi=0.01,
+            X_pool_ecfp=X_pool_ecfp,
+            X_test_ecfp=X_test_ecfp,
+            labeled_idx=labeled_idx,
+            weight_novelty=weight_novelty,
+            novelty_top_k=novelty_top_k,
         )
 
         # top_retrieval and scaffold_retrieval percentage rate during AL
@@ -321,6 +719,8 @@ def run_GNN_active_learning(train_list, val_list, test_list, smiles_pool, model_
         if model_type == "gp":
             mean, std = sg_model.predict(X_unl_pca, return_std=True)
         elif model_type == "rf":
+            mean, std = rf_predict_mean_std_committee(sg_model, X_unl_pca)
+        elif model_type == "rf_single":
             mean, std = rf_predict_mean_std(sg_model, X_unl_pca)
 
         # Extend acquisition functions here
@@ -330,12 +730,146 @@ def run_GNN_active_learning(train_list, val_list, test_list, smiles_pool, model_
             new_idx = acquisition_greedy(mean, unlabeled_idx, n_batch)
         elif strategy == 'UCB':
             new_idx = acquisition_ucb(mean, std, unlabeled_idx, n_batch, beta=2.0)
-        elif strategy == 'EI':
+        elif strategy == 'ei':
             new_idx = acquisition_ei(mean, std, y_best, unlabeled_idx, n_batch, xi=0.01)
-        elif strategy == 'PI':
+        elif strategy == 'pi':
             new_idx = acquisition_pi(mean, std, y_best, unlabeled_idx, n_batch, xi=0.01)
+        elif strategy == 'entropy':
+            new_idx = acquisition_entropy_gaussian(std, unlabeled_idx, n_batch)
+        elif strategy == 'variance_reduction':
+            if model_type != "gp":
+                raise ValueError("variance_reduction is only implemented for model_type='gp'.")
+            new_idx = acquisition_variance_reduction_gp(
+                gp_model=sg_model,
+                X_unlabeled=X_unl_pca,
+                unlabeled_idx=unlabeled_idx,
+                batch_size=n_batch,
+                tau2=sg_model.kernel_.k2.noise_level,
+            )
+        elif strategy == "novelty":
+            if X_pool_ecfp is None:
+                raise ValueError("novelty acquisition requires X_pool_ecfp (list of RDKit BitVects).")
+
+            fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+            fps_unlabeled = [X_pool_ecfp[i] for i in unlabeled_idx]
+
+            new_idx = acquisition_maxsim_novelty_ecfp(
+                fps_labeled,
+                fps_unlabeled,
+                unlabeled_idx,
+                n_batch
+            )
+        elif strategy == 'novelty_uncertainty':
+            if X_pool_ecfp is None:
+                raise ValueError("novelty_uncertainty acquisition requires X_pool_ecfp.")
+            if labeled_idx is None:
+                raise ValueError("novelty_uncertainty acquisition requires labeled_idx.")
+
+            fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+            fps_unlabeled = [X_pool_ecfp[i] for i in unlabeled_idx]
+
+            new_idx = acquisition_novelty_uncertainty_ecfp(
+                std=std,
+                fps_labeled=fps_labeled,
+                fps_unlabeled=fps_unlabeled,
+                unlabeled_idx=unlabeled_idx,
+                batch_size=n_batch,
+            )
+        elif strategy == 'novelty_uncertainty_addition':
+            if X_pool_ecfp is None:
+                raise ValueError("novelty_uncertainty_addition acquisition requires X_pool_ecfp.")
+            if labeled_idx is None:
+                raise ValueError("novelty_uncertainty_addition acquisition requires labeled_idx.")
+
+            fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+            fps_unlabeled = [X_pool_ecfp[i] for i in unlabeled_idx]
+
+            new_idx = acquisition_novelty_uncertainty_addition(
+                std=std,
+                fps_labeled=fps_labeled,
+                fps_unlabeled=fps_unlabeled,
+                unlabeled_idx=unlabeled_idx,
+                batch_size=n_batch,
+                weight_novelty=weight_novelty,
+            )
+        elif strategy == 'novelty_variance_reduction':
+            if model_type != "gp":
+                raise ValueError("novelty_variance_reduction is only implemented for model_type='gp'.")
+            if X_pool_ecfp is None:
+                raise ValueError("novelty_variance_reduction acquisition requires X_pool_ecfp.")
+            if labeled_idx is None:
+                raise ValueError("novelty_variance_reduction acquisition requires labeled_idx.")
+            if novelty_top_k is None:
+                raise ValueError("novelty_variance_reduction acquisition requires novelty_top_k.")
+
+            fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+            fps_unlabeled = [X_pool_ecfp[i] for i in unlabeled_idx]
+
+            new_idx = acquisition_novelty_variance_reduction_ecfp(
+                gp_model=sg_model,
+                X_unlabeled=X_unl_pca,
+                fps_labeled=fps_labeled,
+                fps_unlabeled=fps_unlabeled,
+                unlabeled_idx=unlabeled_idx,
+                batch_size=n_batch,
+                tau2=sg_model.kernel_.k2.noise_level,
+                prefilter_k=novelty_top_k,
+            )
+        elif strategy == 'variance_reduction_novelty':
+            if model_type != "gp":
+                raise ValueError("variance_reduction_novelty is only implemented for model_type='gp'.")
+            if X_pool_ecfp is None:
+                raise ValueError("variance_reduction_novelty acquisition requires X_pool_ecfp.")
+            if labeled_idx is None:
+                raise ValueError("variance_reduction_novelty acquisition requires labeled_idx.")
+            if novelty_top_k is None:
+                raise ValueError("variance_reduction_novelty acquisition requires novelty_top_k.")
+
+            fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+            fps_unlabeled = [X_pool_ecfp[i] for i in unlabeled_idx]
+
+            new_idx = acquisition_variance_reduction_novelty_ecfp(
+                gp_model=sg_model,
+                X_unlabeled=X_unl_pca,
+                fps_labeled=fps_labeled,
+                fps_unlabeled=fps_unlabeled,
+                unlabeled_idx=unlabeled_idx,
+                batch_size=n_batch,
+                tau2=sg_model.kernel_.k2.noise_level,
+                prefilter_k=novelty_top_k,
+            )
+        elif strategy == 'novelty_uncertainty_filter':
+            if model_type != "gp":
+                raise ValueError("novelty_uncertainty_filter is only implemented for model_type='gp'.")
+            if X_pool_ecfp is None:
+                raise ValueError("novelty_uncertainty_filter acquisition requires X_pool_ecfp.")
+            if labeled_idx is None:
+                raise ValueError("novelty_uncertainty_filter acquisition requires labeled_idx.")
+            if novelty_top_k is None:
+                raise ValueError("novelty_uncertainty_filter acquisition requires novelty_top_k.")
+
+            fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+            fps_unlabeled = [X_pool_ecfp[i] for i in unlabeled_idx]
+
+            new_idx = acquisition_novelty_uncertainty_filter(
+                gp_model=sg_model,
+                X_unlabeled=X_unl_pca,
+                fps_labeled=fps_labeled,
+                fps_unlabeled=fps_unlabeled,
+                unlabeled_idx=unlabeled_idx,
+                batch_size=n_batch,
+                prefilter_k=novelty_top_k,
+            )
         else:
             raise ValueError(f"Unknown strategy: {strategy}")
+
+        test_dist_stats = batch_test_tanimoto_stats(
+            selected_idx=new_idx,
+            X_pool_ecfp=X_pool_ecfp,
+            X_test_ecfp=X_test_ecfp,
+        )
+
+        history[-1].update(test_dist_stats)
 
         labeled_idx.extend(new_idx)
         unlabeled_idx = [i for i in unlabeled_idx if i not in new_idx]
@@ -497,10 +1031,19 @@ def retrieval_rate_rf(
         new_idx = acquisition_greedy(mean, unlabeled_idx, n_select)
     elif strategy == 'UCB':
         new_idx = acquisition_ucb(mean, std, unlabeled_idx, n_select, beta=beta)
-    elif strategy == 'EI':
+    elif strategy == 'ei':
         new_idx = acquisition_ei(mean, std, y_best, unlabeled_idx, n_select, xi=xi)
-    elif strategy == 'PI':
+    elif strategy == 'pi':
         new_idx = acquisition_pi(mean, std, y_best, unlabeled_idx, n_select, xi=xi)
+    elif strategy == 'entropy':
+        new_idx = acquisition_entropy_gaussian(std, unlabeled_idx, n_select)
+    elif strategy == 'novelty':
+        new_idx = acquisition_maxsim_novelty_ecfp(
+            X_pool_ecfp[labeled_idx],
+            X_pool_ecfp[unlabeled_idx],
+            unlabeled_idx,
+            n_select
+        )
     else:
         raise ValueError(f"Unknown strategy: {strategy}")
 
@@ -521,12 +1064,13 @@ def run_rf_active_learning(
     y_test,
     smiles_pool,
     seed,
-    strategy='EI',
+    strategy='ei',
     n_initial=200,
     n_iterations=15,
     n_batch=50,
     n_estimators=300,
     max_depth=None,
+    X_pool_ecfp=None,
 ):
     """
     Active learning loop using RandomForestRegressor + acquisition functions.
@@ -573,7 +1117,7 @@ def run_rf_active_learning(
         rmse_test = root_mean_squared_error(y_test, y_pred_test)
         r2_test = r2_score(y_test, y_pred_test)
 
-        y_best = np.min(y_train_al) if strategy in ('EI', 'PI') else None
+        y_best = np.min(y_train_al) if strategy in ('ei', 'pi') else None
         retrieval_rate_test = retrieval_rate_rf(
             rf_model=rf_model,
             X_test=X_test_pca,
@@ -626,10 +1170,21 @@ def run_rf_active_learning(
             new_idx = acquisition_greedy(mean_unl, unlabeled_idx, n_batch)
         elif strategy == 'UCB':
             new_idx = acquisition_ucb(mean_unl, std_unl, unlabeled_idx, n_batch, beta=2.0)
-        elif strategy == 'EI':
+        elif strategy == 'ei':
             new_idx = acquisition_ei(mean_unl, std_unl, y_best, unlabeled_idx, n_batch, xi=0.01)
-        elif strategy == 'PI':
+        elif strategy == 'pi':
             new_idx = acquisition_pi(mean_unl, std_unl, y_best, unlabeled_idx, n_batch, xi=0.01)
+        elif strategy == 'entropy':
+            new_idx = acquisition_entropy_gaussian(std_unl, unlabeled_idx, n_batch)
+        elif strategy == "novelty":
+            if X_pool_ecfp is None:
+                raise ValueError("novelty acquisition requires X_pool_ecfp (ECFP fingerprints).")
+            new_idx = acquisition_maxsim_novelty_ecfp(
+                X_pool_ecfp[labeled_idx],
+                X_pool_ecfp[unlabeled_idx],
+                unlabeled_idx,
+                n_batch
+            )
         else:
             raise ValueError(f"Unknown strategy: {strategy}")
 
@@ -654,12 +1209,13 @@ def run_GNN_rf_active_learning(
     batch_size=50,
     sec_repr=None,
     seed=42,
-    strategy='EI',
+    strategy='ei',
     n_initial=200,
     n_iterations=15,
     n_batch=50,
     n_estimators=300,
     max_depth=None,
+    X_pool_ecfp=None,
 ):
     """
     Active learning loop where each round:
@@ -717,7 +1273,7 @@ def run_GNN_rf_active_learning(
         rmse_test = root_mean_squared_error(y_test, y_pred_test)
         r2_test = r2_score(y_test, y_pred_test)
 
-        y_best = np.min(y_train_al) if strategy in ('EI', 'PI') else None
+        y_best = np.min(y_train_al) if strategy in ('ei', 'pi') else None
         retrieval_rate_test = retrieval_rate_rf(
             rf_model=rf_model,
             X_test=X_test_pca,
@@ -768,10 +1324,21 @@ def run_GNN_rf_active_learning(
             new_idx = acquisition_greedy(mean_unl, unlabeled_idx, n_batch)
         elif strategy == 'UCB':
             new_idx = acquisition_ucb(mean_unl, std_unl, unlabeled_idx, n_batch, beta=2.0)
-        elif strategy == 'EI':
+        elif strategy == 'ei':
             new_idx = acquisition_ei(mean_unl, std_unl, y_best, unlabeled_idx, n_batch, xi=0.01)
-        elif strategy == 'PI':
+        elif strategy == 'pi':
             new_idx = acquisition_pi(mean_unl, std_unl, y_best, unlabeled_idx, n_batch, xi=0.01)
+        elif strategy == 'entropy':
+            new_idx = acquisition_entropy_gaussian(std_unl, unlabeled_idx, n_batch)
+        elif strategy == "novelty":
+            if X_pool_ecfp is None:
+                raise ValueError("novelty acquisition requires X_pool_ecfp (ECFP fingerprints).")
+            new_idx = acquisition_maxsim_novelty_ecfp(
+                X_pool_ecfp[labeled_idx],
+                X_pool_ecfp[unlabeled_idx],
+                unlabeled_idx,
+                n_batch
+            )
         else:
             raise ValueError(f"Unknown strategy: {strategy}")
 
