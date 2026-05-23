@@ -13,6 +13,8 @@ from model.RF_committee import RandomForestCommittee
 from acquisition.acq_func import (acquisition_random,
                                   acquisition_greedy,
                                   acquisition_ucb,
+                                  acquisition_entropy,
+                                  acquisition_bald,
                                   acquisition_ei,
                                   acquisition_pi,
                                   acquisition_entropy_gaussian,
@@ -223,7 +225,137 @@ def retrieval_rate(sg_model, model_type, X_test, y_test,
         new_idx = acquisition_pi(mean, std, y_best, unlabeled_idx, n_select, xi=xi)
 
     elif strategy == 'entropy':
-        new_idx = acquisition_entropy_gaussian(std, unlabeled_idx, n_select)
+        new_idx = acquisition_entropy(std, unlabeled_idx, n_select)
+
+    elif strategy == 'variance_reduction':
+        if model_type != "gp":
+            raise ValueError("variance_reduction is only implemented for model_type='gp'.")
+        new_idx = acquisition_variance_reduction_gp(
+            gp_model=sg_model,
+            X_unlabeled=X_test,
+            unlabeled_idx=unlabeled_idx,
+            batch_size=n_select,
+            tau2=sg_model.kernel_.k2.noise_level,
+        )
+
+    elif strategy == 'novelty':
+        if X_pool_ecfp is None or X_test_ecfp is None:
+            raise ValueError("novelty acquisition requires both X_pool_ecfp and X_test_ecfp.")
+        if labeled_idx is None:
+            raise ValueError("novelty acquisition requires labeled_idx.")
+
+        fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+        fps_unlabeled = list(X_test_ecfp)
+
+        new_idx = acquisition_maxsim_novelty_ecfp(
+            fps_labeled,
+            fps_unlabeled,
+            unlabeled_idx,
+            n_select
+        )
+    elif strategy == 'novelty_uncertainty':
+        if X_pool_ecfp is None or X_test_ecfp is None:
+            raise ValueError("novelty_uncertainty acquisition requires both X_pool_ecfp and X_test_ecfp.")
+        if labeled_idx is None:
+            raise ValueError("novelty_uncertainty acquisition requires labeled_idx.")
+
+        fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+        fps_unlabeled = list(X_test_ecfp)
+
+        new_idx = acquisition_novelty_uncertainty_ecfp(
+            std=std,
+            fps_labeled=fps_labeled,
+            fps_unlabeled=fps_unlabeled,
+            unlabeled_idx=unlabeled_idx,
+            batch_size=n_select,
+        )
+
+    elif strategy == 'novelty_uncertainty_addition':
+        if X_pool_ecfp is None or X_test_ecfp is None:
+            raise ValueError("novelty_uncertainty_addition acquisition requires both X_pool_ecfp and X_test_ecfp.")
+        if labeled_idx is None:
+            raise ValueError("novelty_uncertainty_addition acquisition requires labeled_idx.")
+
+        fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+        fps_unlabeled = list(X_test_ecfp)
+
+        new_idx = acquisition_novelty_uncertainty_addition(
+            std=std,
+            fps_labeled=fps_labeled,
+            fps_unlabeled=fps_unlabeled,
+            unlabeled_idx=unlabeled_idx,
+            batch_size=n_select,
+            weight_novelty=weight_novelty,
+        )
+
+    elif strategy == 'novelty_variance_reduction':
+        if model_type != "gp":
+            raise ValueError("novelty_variance_reduction is only implemented for model_type='gp'.")
+        if X_pool_ecfp is None or X_test_ecfp is None:
+            raise ValueError("novelty_variance_reduction acquisition requires both X_pool_ecfp and X_test_ecfp.")
+        if labeled_idx is None:
+            raise ValueError("novelty_variance_reduction acquisition requires labeled_idx.")
+        if novelty_top_k is None:
+            raise ValueError("novelty_variance_reduction acquisition requires novelty_top_k.")
+
+        fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+        fps_unlabeled = list(X_test_ecfp)
+
+        new_idx = acquisition_novelty_variance_reduction_ecfp(
+            gp_model=sg_model,
+            X_unlabeled=X_test,
+            fps_labeled=fps_labeled,
+            fps_unlabeled=fps_unlabeled,
+            unlabeled_idx=unlabeled_idx,
+            batch_size=n_select,
+            tau2=sg_model.kernel_.k2.noise_level,
+            prefilter_k=novelty_top_k,
+        )
+    elif strategy == 'variance_reduction_novelty':
+        if model_type != "gp":
+            raise ValueError("variance_reduction_novelty is only implemented for model_type='gp'.")
+        if X_pool_ecfp is None or X_test_ecfp is None:
+            raise ValueError("variance_reduction_novelty acquisition requires both X_pool_ecfp and X_test_ecfp.")
+        if labeled_idx is None:
+            raise ValueError("variance_reduction_novelty acquisition requires labeled_idx.")
+        if novelty_top_k is None:
+            raise ValueError("variance_reduction_novelty acquisition requires novelty_top_k.")
+
+        fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+        fps_unlabeled = list(X_test_ecfp)
+
+        new_idx = acquisition_variance_reduction_novelty_ecfp(
+            gp_model=sg_model,
+            X_unlabeled=X_test,
+            fps_labeled=fps_labeled,
+            fps_unlabeled=fps_unlabeled,
+            unlabeled_idx=unlabeled_idx,
+            batch_size=n_select,
+            tau2=sg_model.kernel_.k2.noise_level,
+            prefilter_k=novelty_top_k,
+        )
+    elif strategy == 'novelty_uncertainty_filter':
+        if model_type != "gp":
+            raise ValueError("novelty_uncertainty_filter is only implemented for model_type='gp'.")
+        if X_pool_ecfp is None or X_test_ecfp is None:
+            raise ValueError("novelty_uncertainty_filter acquisition requires both X_pool_ecfp and X_test_ecfp.")
+        if labeled_idx is None:
+            raise ValueError("novelty_uncertainty_filter acquisition requires labeled_idx.")
+        if novelty_top_k is None:
+            raise ValueError("novelty_uncertainty_filter acquisition requires novelty_top_k.")
+
+        fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+        fps_unlabeled = list(X_test_ecfp)
+
+        new_idx = acquisition_novelty_uncertainty_filter(
+            gp_model=sg_model,
+            X_unlabeled=X_test,
+            fps_labeled=fps_labeled,
+            fps_unlabeled=fps_unlabeled,
+            unlabeled_idx=unlabeled_idx,
+            batch_size=n_select,
+            prefilter_k=novelty_top_k,
+        )
 
     elif strategy == 'variance_reduction':
         if model_type != "gp":
@@ -478,7 +610,7 @@ def run_active_learning(X_pool, y_pool, X_val, y_val, X_test, y_test,
         elif strategy == 'pi':
             new_idx = acquisition_pi(mean, std, y_best, unlabeled_idx, n_batch, xi=0.01)
         elif strategy == 'entropy':
-            new_idx = acquisition_entropy_gaussian(std, unlabeled_idx, n_batch)
+            new_idx = acquisition_entropy(std, unlabeled_idx, n_batch)
         elif strategy == 'variance_reduction':
             if model_type != "gp":
                 raise ValueError("variance_reduction is only implemented for model_type='gp'.")
@@ -741,7 +873,7 @@ def run_GNN_active_learning(train_list, val_list, test_list, smiles_pool, model_
         elif strategy == 'pi':
             new_idx = acquisition_pi(mean, std, y_best, unlabeled_idx, n_batch, xi=0.01)
         elif strategy == 'entropy':
-            new_idx = acquisition_entropy_gaussian(std, unlabeled_idx, n_batch)
+            new_idx = acquisition_entropy(std, unlabeled_idx, n_batch)
         elif strategy == 'variance_reduction':
             if model_type != "gp":
                 raise ValueError("variance_reduction is only implemented for model_type='gp'.")
