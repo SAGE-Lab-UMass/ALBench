@@ -200,6 +200,9 @@ import matplotlib.pyplot as plt
 
 RESULTS_FILE = Path(
     "/work/pi_annagreen_umass_edu/nelson/ALBench/results/Lipo_Chemprop_rdkit_entropy_gp_gnn_retrain/results.json"
+    #"/work/pi_annagreen_umass_edu/nelson/ALBench/results/Lipo_Chemprop_entropy_gp_gnn_retrain/results.json"
+    #"/work/pi_annagreen_umass_edu/nelson/ALBench/results/Lipo_rdkit_entropy_gp/results.json"
+
 )
 
 OUT_DIR = Path("/work/pi_annagreen_umass_edu/nelson/ALBench/plots/scaffold_r2_correlations")

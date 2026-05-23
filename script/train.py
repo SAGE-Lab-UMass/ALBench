@@ -248,3 +248,309 @@ Results JSON structure:
     ...
 ]
 """
+
+
+# import os
+# import sys
+
+# ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# if ROOT_DIR not in sys.path:
+#     sys.path.insert(0, ROOT_DIR)
+
+    
+# import argparse
+# import json
+# import pickle
+# import pandas as pd
+# import numpy as np
+
+# from rdkit import Chem, DataStructs
+# from rdkit.Chem import AllChem
+# from model.AL_pipeline import run_active_learning, run_GNN_active_learning, run_surrogate_once
+# from data_tools.dataset import MoleculeDatasetBuilder, split_train_val
+# from utils.helpers import set_seed, get_Xy, get_fuse_Xy, summarize_single_history
+# from utils.GNN_utils import build_pyg_dataset
+# from model.GNN_pipeline import run_GNN
+
+
+
+# parser = argparse.ArgumentParser(description="Run repeated active learning experiments.")
+# parser.add_argument("--dataset", type=str, default="permeability",
+#                     help="dataset name")
+# parser.add_argument("--repr_1", type=str, default="ecfp")
+# parser.add_argument("--repr_2", type=str, default=None)
+# parser.add_argument("--model_type", type=str, default="gp", choices=["rf", "gp"],
+#                     help="base regressor type")
+# parser.add_argument("--uq", type=str, default=None,
+#                     help="acquisition function, random / greedy / UCB / EI / PI / entropy. None for baseline")
+# parser.add_argument("--repeats", type=int, default=10,
+#                     help="independent experiment repeats")
+# parser.add_argument("--seed", type=int, default=42)
+# parser.add_argument("--init_train_size", type=int, default=200,
+#                     help="initial training set size for active learning")
+# parser.add_argument("--iteration", type=int, default=15,
+#                     help="number of active learning iterations")
+# parser.add_argument("--batch_size", type=int, default=50,
+#                     help="active learning batch size")
+# parser.add_argument("--gnn_train_round", action="store_true", default=False,
+#                     help="whether to retrain GNN at each AL round")
+# args = parser.parse_args()
+
+# if args.repr_1 and args.repr_2:
+#     exp_name = f"{args.dataset}_{args.repr_1}_{args.repr_2}_{args.uq}_{args.model_type}"
+# elif args.repr_1 and not args.repr_2:
+#     exp_name = f"{args.dataset}_{args.repr_1}_{args.uq}_{args.model_type}"
+
+# if args.gnn_train_round:
+#     exp_name += "_gnn_retrain"
+
+# save_path = os.path.join("./results", exp_name)
+# os.makedirs(save_path, exist_ok=True)
+
+# print("CWD:", os.getcwd())
+# print("ABS save_path:", os.path.abspath(save_path))
+
+# print("Experiment settings:")
+# for k, v in vars(args).items():
+#     print(f"  {k}: {v}")
+
+# all_runs = []
+
+# non_GNN_list = ["ecfp", "rdkit", "unimol", "chemberta", "molformer"]
+# GNN_list = ["Chemprop", "AttentiveFP"]
+
+# for r in range(args.repeats):
+#     seed = args.seed + r
+#     set_seed(seed)
+#     print(f"\n=== Running repeat {r+1}/{args.repeats} with seed={seed} ===")
+
+#     if r == 0:
+#         if args.dataset == "permeability":
+#             builder = MoleculeDatasetBuilder(
+#                 repr_1=args.repr_1,
+#                 repr_2=args.repr_2,
+#                 custom_trainval="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/train_scaffold_split.csv",
+#                 custom_test="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/test_scaffold_split.csv",
+#             )
+#         else:
+#             builder = MoleculeDatasetBuilder(
+#                 repr_1=args.repr_1,
+#                 repr_2=args.repr_2,
+#                 split="scaffold",
+#                 val_ratio=0.2,
+#                 seed=42,  # Fix the test set split
+#                 molnet_name=args.dataset,
+#             )
+#         trainval_set, test_set = builder.build()
+
+#         pickle.dump(trainval_set, open(os.path.join(save_path, "trainval_set.pkl"), "wb"))
+#         pickle.dump(test_set, open(os.path.join(save_path, "test_set.pkl"), "wb"))
+#     else:
+#         trainval_set = pickle.load(open(os.path.join(save_path, "trainval_set.pkl"), "rb"))
+#         test_set = pickle.load(open(os.path.join(save_path, "test_set.pkl"), "rb"))
+
+#     sys.stdout.flush()
+
+#     # ----------------- novelty ECFP setup -----------------
+#     def is_rdkit_bitvect(x):
+#         # checks for RDKit ExplicitBitVect/SparseBitVect without importing RDKit internals
+#         return hasattr(x, "GetNumBits") and hasattr(x, "ToBitString")
+
+#     X_pool_ecfp = None  # always define; passed into AL even if not novelty
+
+#     if args.uq == "tanimoto":
+#         print("Ensuring ECFP is stored as RDKit BitVects (not numpy)...")
+
+#         def ecfp_from_smiles(smi, radius=2, n_bits=2048):
+#             mol = Chem.MolFromSmiles(smi)
+#             if mol is None:
+#                 return DataStructs.ExplicitBitVect(n_bits)
+#             return AllChem.GetMorganFingerprintAsBitVect(mol, radius, nBits=n_bits)
+
+#         # recompute if missing OR wrong type (e.g., numpy array from older cache)
+#         need_recompute = ("ecfp" not in trainval_set[0]) or (not is_rdkit_bitvect(trainval_set[0]["ecfp"]))
+
+#         if need_recompute:
+#             print("Recomputing ecfp for trainval/test (overwriting old cached ecfp)...")
+#             for s in trainval_set:
+#                 s["ecfp"] = ecfp_from_smiles(s["smiles"])
+#             for s in test_set:
+#                 s["ecfp"] = ecfp_from_smiles(s["smiles"])
+
+#             # overwrite cache so repeats r>0 use correct type
+#             pickle.dump(trainval_set, open(os.path.join(save_path, "trainval_set.pkl"), "wb"))
+#             pickle.dump(test_set, open(os.path.join(save_path, "test_set.pkl"), "wb"))
+#         else:
+#             print("ecfp already present as RDKit BitVects.")
+#     # ---------------------------------------------------------------
+
+
+#     train_set, val_set = split_train_val(
+#         trainval_set,
+#         split="scaffold",
+#         val_ratio=0.2,
+#         seed=seed,
+#     )
+
+#     # build fingerprints for novelty as a LIST of RDKit BitVects (not numpy!)
+#     if args.uq == "tanimoto":
+#         X_pool_ecfp = [s["ecfp"] for s in train_set]
+
+#     # use_gnn = False
+#     gnn_history = None
+
+#     # Fixed repr only
+#     if args.repr_1 in non_GNN_list and not args.repr_2:
+#         X_pool, y_pool, smiles_pool = get_Xy(train_set, args.repr_1, return_smiles=True)
+#         X_val, y_val = get_Xy(val_set, args.repr_1)
+#         X_test, y_test = get_Xy(test_set, args.repr_1)
+#     # GNN repr only
+#     elif args.repr_1 in GNN_list and not args.repr_2:
+#         use_gnn = True
+#         train_list = build_pyg_dataset(train_set)
+#         val_list = build_pyg_dataset(val_set)
+#         test_list = build_pyg_dataset(test_set)
+#         smiles_pool = pd.Series([s["smiles"] for s in train_set])
+#         sys.stdout.flush()
+
+#         if args.uq and args.gnn_train_round:
+#             gnn_history = run_GNN_active_learning(
+#                 train_list, val_list, test_list,
+#                 smiles_pool=smiles_pool,
+#                 model_type=args.model_type,
+#                 save_dir=save_path,
+#                 GNN=args.repr_1,
+#                 epochs=50, batch_size=50,
+#                 seed=seed,
+#                 strategy=args.uq,
+#                 n_initial=args.init_train_size,
+#                 n_iterations=args.iteration,
+#                 n_batch=args.batch_size,
+#                 X_pool_ecfp=X_pool_ecfp
+#             )
+#         else:  # includes both no UQ and UQ without GNN retraining
+#             X_pool, y_pool, X_val, y_val, X_test, y_test = run_GNN(
+#                 train_list, val_list, test_list,
+#                 save_dir=save_path,
+#                 GNN=args.repr_1,
+#                 epochs=50,
+#                 batch_size=50,
+#                 seed=seed,
+#             )
+#     # Fuse FM + fixed representations
+#     elif args.repr_1 in non_GNN_list and args.repr_2 in non_GNN_list:
+#         X_pool, y_pool, smiles_pool = get_fuse_Xy(train_set, args.repr_1, args.repr_2, return_smiles=True)
+#         X_val, y_val = get_fuse_Xy(val_set, args.repr_1, args.repr_2)
+#         X_test, y_test = get_fuse_Xy(test_set, args.repr_1, args.repr_2)
+#     # Fuse fixed + GNN | FM + GNN
+#     elif (args.repr_1 in non_GNN_list and args.repr_2 in GNN_list) or \
+#          (args.repr_2 in non_GNN_list and args.repr_1 in GNN_list):
+#         use_gnn = True
+#         gnn_repr = args.repr_1 if args.repr_1 in GNN_list else args.repr_2
+#         sec_repr = args.repr_2 if gnn_repr == args.repr_1 else args.repr_1
+
+#         train_list = build_pyg_dataset(train_set, sec_repr)
+#         val_list = build_pyg_dataset(val_set, sec_repr)
+#         test_list = build_pyg_dataset(test_set, sec_repr)
+#         smiles_pool = pd.Series([s["smiles"] for s in train_set])
+#         sys.stdout.flush()
+
+#         if args.uq and args.gnn_train_round:
+#             gnn_history = run_GNN_active_learning(
+#                 train_list, val_list, test_list,
+#                 smiles_pool=smiles_pool,
+#                 model_type=args.model_type,
+#                 save_dir=save_path,
+#                 GNN=args.repr_1,
+#                 epochs=50, batch_size=50,
+#                 sec_repr=sec_repr,
+#                 seed=seed,
+#                 strategy=args.uq,
+#                 n_initial=args.init_train_size,
+#                 n_iterations=args.iteration,
+#                 n_batch=args.batch_size,
+#                 X_pool_ecfp=X_pool_ecfp,
+#             )
+#         else: # includes both no UQ and UQ without GNN retraining
+#             X_pool, y_pool, X_val, y_val, X_test, y_test = run_GNN(
+#                 train_list, val_list, test_list,
+#                 save_dir=save_path,
+#                 GNN=gnn_repr,
+#                 epochs=50,
+#                 batch_size=50,
+#                 seed=seed,
+#                 sec_repr=sec_repr,
+#             )
+
+#     if args.uq:
+#         # if use_gnn:
+#         if args.gnn_train_round:
+#             history = gnn_history
+#         else:
+#             history = run_active_learning(X_pool, y_pool, X_val, y_val,
+#                                           X_test, y_test, smiles_pool,
+#                                           model_type=args.model_type,
+#                                           seed=seed,
+#                                           strategy=args.uq,
+#                                           n_initial=args.init_train_size,
+#                                           n_iterations=args.iteration,
+#                                           n_batch=args.batch_size,
+#                                           X_pool_ecfp=X_pool_ecfp,)
+#     else:
+#         history = run_surrogate_once(X_pool, y_pool, X_val, y_val,
+#                                      X_test, y_test, model_type=args.model_type,
+#                                      seed=seed,)
+#     summarize_single_history(history)  # Print summary
+
+#     history_records = [
+#         {
+#             "round": h["round"],
+#             "n_labeled": h["n_labeled"],
+#             "RMSE_val": h["RMSE_val"],
+#             "R2_val": h["R2_val"],
+#             "RMSE_test": h["RMSE_test"],
+#             "R2_test": h["R2_test"],
+#             "retrieval_rate_test": h["retrieval_rate_test"] if "retrieval_rate_test" in h else None,
+#             "top_retrieval": h["top_retrieval"] if "top_retrieval" in h else None,
+#             "scaffold_retrieval": h["scaffold_retrieval"] if "scaffold_retrieval" in h else None,
+#         }
+#         for h in history
+#     ]
+
+#     run_record = {
+#         "repeat": r,
+#         "seed": seed,
+#         "model_type": args.model_type,
+#         "uq": args.uq,
+#         "results": history_records,  # list[dict]
+#     }
+
+#     all_runs.append(run_record)
+
+# # Save all runs to a single JSON file
+# with open(os.path.join(save_path, "results.json"), "w") as f:
+#     json.dump(all_runs, f, indent=2)
+# print(f"\nAll experiments completed. Results saved to {save_path}/results.json")
+
+# """
+# Results JSON structure:
+# [
+#     {
+#     "repeat": 0,
+#     "seed": 42,
+#     "model_type": "rf",
+#     "uq": "pi",
+#     "results": [
+#         {"round": 1, "n_labeled": 525, "MAE": ..., "RMSE": ..., "R2": ...},
+#         {"round": 2, "n_labeled": 550, "MAE": ..., "RMSE": ..., "R2": ...},
+#         ...
+#     ]
+#     },
+#     {
+#     "repeat": 1,
+#     "seed": 43,
+#     ...
+#     },
+#     ...
+# ]
+# """

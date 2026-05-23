@@ -98,8 +98,19 @@ def compute_rdkit_descriptors(smiles_list, scaler=None):
         else:
             rdkit_descs[i, :] = np.nan
 
-    rdkit_df = pd.DataFrame(rdkit_descs, columns=descriptor_names)
-    rdkit_df = rdkit_df.fillna(rdkit_df.mean())
+    # rdkit_df = pd.DataFrame(rdkit_descs, columns=descriptor_names) # uncomment after operation!
+    # rdkit_df = rdkit_df.fillna(rdkit_df.mean())
+
+    rdkit_df = pd.DataFrame(rdkit_descs, columns=descriptor_names) # remove after operation
+
+    # Replace inf / -inf with NaN first
+    rdkit_df = rdkit_df.replace([np.inf, -np.inf], np.nan) # remove after operation
+
+    # Then fill NaN using column means
+    rdkit_df = rdkit_df.fillna(rdkit_df.mean()) # remove after operation
+
+    # Final safety check:
+    rdkit_df = rdkit_df.fillna(0.0) # remove after operation
 
     # Normalization
     if not scaler:

@@ -11,7 +11,7 @@
 #SBATCH -o ./sbatch_logs/slurm-permeability_rdkit-%j.out       # %j = job ID
 
 # Change to the directory where the code is located
-cd /work/pi_annagreen_umass_edu/shiyun/ALBench/
+cd /work/pi_annagreen_umass_edu/nelson/ALBench/
 
 # Activate the conda environment
 eval "$(conda shell.bash hook)"
@@ -20,7 +20,7 @@ conda activate GNN
 python -m script.train --dataset permeability \
                        --repr_1 rdkit \
                        --model_type gp \
-                       --uq EI \
+                       --uq entropy \
                        --repeats 10 \
                        --seed 42 \
                        --init_train_size 200 \

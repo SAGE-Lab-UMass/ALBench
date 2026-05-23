@@ -1,5 +1,6 @@
 import numpy as np
 from scipy.stats import norm
+from rdkit import DataStructs
 
 
 def acquisition_random(unlabeled_idx, batch_size):
@@ -59,6 +60,8 @@ def acquisition_entropy(std, unlabeled_idx, batch_size):
     entropy = 0.5 * np.log(2 * np.pi * np.e * std**2)
     return [unlabeled_idx[i] for i in np.argsort(-entropy)[:batch_size]]
 
+
+
 def acquisition_bald(std_total, unlabeled_idx, batch_size, noise_var, eps=1e-12):
     """
     BALD for GP regression (mutual information between y and model parameters).
@@ -94,3 +97,21 @@ def acquisition_bald(std_total, unlabeled_idx, batch_size, noise_var, eps=1e-12)
 
     # pick highest BALD
     return [unlabeled_idx[i] for i in np.argsort(-bald)[:batch_size]]
+
+def acquisition_maxsim_novelty_ecfp(
+    fps_labeled,
+    fps_unlabeled,
+    unlabeled_idx,
+    batch_size
+):
+
+    max_sims = np.zeros(len(fps_unlabeled))
+
+    for i, fp_u in enumerate(fps_unlabeled):
+        sims = DataStructs.BulkTanimotoSimilarity(fp_u, fps_labeled)
+        max_sims[i] = max(sims)
+
+    # smallest max similarity = most novel
+    order = np.argsort(max_sims)
+
+    return [unlabeled_idx[i] for i in order[:batch_size]]

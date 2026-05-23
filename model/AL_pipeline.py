@@ -13,6 +13,7 @@ from acquisition.acq_func import (acquisition_random,
                                   acquisition_ucb,
                                   acquisition_ei,
                                   acquisition_entropy,
+                                  acquisition_maxsim_novelty_ecfp,
                                   acquisition_bald)
 
 
@@ -107,6 +108,21 @@ def retrieval_rate(sg_model, model_type, X_test, y_test,
         new_idx = acquisition_ei(mean, std, y_best, unlabeled_idx, n_select, xi=xi)
     elif strategy == 'entropy':
         new_idx = acquisition_entropy(std, unlabeled_idx, n_select)
+    # elif strategy == 'tanimoto':
+    #     if X_pool_ecfp is None:
+    #         raise ValueError("novelty acquisition requires X_pool_ecfp (list of RDKit BitVects).")
+    #     if labeled_idx is None:
+    #         raise ValueError("novelty acquisition requires labeled_idx.")
+
+    #     fps_labeled = [X_pool_ecfp[i] for i in labeled_idx]
+    #     fps_unlabeled = [X_pool_ecfp[i] for i in unlabeled_idx]
+
+    #     new_idx = acquisition_maxsim_novelty_ecfp(
+    #         fps_labeled,
+    #         fps_unlabeled,
+    #         unlabeled_idx,
+    #         n_select
+    #     )
 
     else:
         raise ValueError(f"Unknown strategy: {strategy}")

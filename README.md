@@ -93,3 +93,13 @@ pip install -r requirements.txt
         - Now the initial sampling requires representations to do Kmeans clustering, which is not suitable for training GNN in each round, as an untrained GNN cannot generate embedding to do so. So I'll just randomly sample some training data for GNN's initial set.
 
 4. Probably only using the initial training set to fine-tune foundation models.
+
+
+# PostAL entropy selection
+- finds next best compounds from a given list of compounds to label
+
+# Run fusion levels entropy
+- this file fuses multiple feature representsions together
+
+# ActiveFusion tests for entropy vs chemical diversity (File: ActiveFusion_Case_study_with_Mtb_and_Enamine_catalog_datasets.ipynb)
+- the Jupyter notebook file executed in colab performs statistical analyses between the activefusion top selected compounds and the rest of the pool (both Enamine catalog and the mycomembrane permeability training set)
