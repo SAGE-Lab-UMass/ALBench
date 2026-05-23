@@ -244,8 +244,8 @@ def main(
         builder = MoleculeDatasetBuilder(
             repr_1=repr_1,
             repr_2=None,
-            custom_trainval="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/train_scaffold_split.csv",
-            custom_test="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/test_scaffold_split.csv",
+            custom_trainval="./data/train_scaffold_split.csv",
+            custom_test="./data/test_scaffold_split.csv",
         )
     else:
         builder = MoleculeDatasetBuilder(

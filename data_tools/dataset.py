@@ -2,12 +2,14 @@ import random
 from typing import List, Dict, Any, Literal, Tuple
 import numpy as np
 import pandas as pd
+import os
 from sklearn.preprocessing import MinMaxScaler
 from rdkit import Chem, DataStructs
 from rdkit.Chem.Scaffolds import MurckoScaffold
 from rdkit.Chem import Descriptors, AllChem
 import torch
 from torch_geometric.datasets import MoleculeNet
+from datasets import load_dataset
 
 from unimol_tools import UniMolRepr
 from transformers import AutoTokenizer, AutoModel
@@ -99,7 +101,17 @@ def compute_rdkit_descriptors(smiles_list, scaler=None):
             rdkit_descs[i, :] = np.nan
 
     rdkit_df = pd.DataFrame(rdkit_descs, columns=descriptor_names)
+
+    # Convert inf/-inf to NaN, then impute
+    rdkit_df = rdkit_df.replace([np.inf, -np.inf], np.nan)
+
+    # If an entire descriptor column is NaN, drop it or fill with 0.
+    # Filling with 0 is easiest because it preserves descriptor dimension.
     rdkit_df = rdkit_df.fillna(rdkit_df.mean())
+    rdkit_df = rdkit_df.fillna(0.0)
+
+    # Extra safety: clip absurdly large values before scaling
+    rdkit_df = rdkit_df.clip(lower=-1e12, upper=1e12)
 
     # Normalization
     if not scaler:
@@ -233,6 +245,44 @@ class MoleculeDatasetBuilder:
             )
 
         return all_samples
+    
+    def _load_huggingface_aqsoldb(self):
+        """
+        Load maomlab/AqSolDB from Hugging Face.
+
+        Expected HF columns:
+        - SMILES: molecule string
+        - Y: aqueous solubility target
+        """
+        ds = load_dataset(
+            "maomlab/AqSolDB",
+            cache_dir=os.path.join(self.molnet_root, "huggingface")
+        )
+
+        all_samples = []
+
+        # Usually has train/test, but this works even if more splits exist.
+        for split_name in ds.keys():
+            for row in ds[split_name]:
+                smi = row["SMILES"]
+                y = row["Y"]
+
+                if smi is None or y is None:
+                    continue
+
+                mol = Chem.MolFromSmiles(str(smi))
+                if mol is None:
+                    continue
+
+                all_samples.append({
+                    "smiles": str(smi),
+                    "y": float(y),
+                })
+
+        print(len(all_samples))
+
+        return all_samples
+
 
     def _load_custom(self):
         """
@@ -303,7 +353,10 @@ class MoleculeDatasetBuilder:
 
     def build(self):
         if not (self.custom_trainval and self.custom_test):  # moleculenet
-            all_samples = self._load_moleculenet()
+            if self.molnet_name.lower() == "aqsoldb":
+                all_samples = self._load_huggingface_aqsoldb()
+            else:
+                all_samples = self._load_moleculenet()
 
             # Split train_val_raw / test_raw
             if self.split == "scaffold":
@@ -338,8 +391,8 @@ if __name__ == "__main__":
     builder = MoleculeDatasetBuilder(
         repr_1="chemberta",
         # repr_1="unimol",
-        custom_trainval="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/train_scaffold_split.csv",
-        custom_test="/work/pi_annagreen_umass_edu/shiyun/MycoPermeNet-v2-pub/data/test_scaffold_split.csv",
+        custom_trainval="./data/train_scaffold_split.csv",
+        custom_test="./data/test_scaffold_split.csv",
     )
     trainval_set, test_set = builder.build()
     print(f"TrainVal size: {len(trainval_set)} | Test size: {len(test_set)}")

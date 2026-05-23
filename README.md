@@ -1,95 +1,117 @@
-# Conda Env
+# ActiveFusion
 
-Install dependencies for reproducibility.
+Repository for **ActiveFusion: Fused representations improve active learning for molecular property prediction**.
+
+This code runs active learning experiments for molecular property prediction using fixed molecular representations, pretrained foundation model representations, graph neural network representations, and fused representation pairs.
+
+## Environment
 
 ```bash
 conda env create -f environment.yml
 conda activate GNN
-pip install -r requirements.txt
 ```
 
-# Current experimental design
 
-1. Training framework:
-    ```python
-    # Hold out the test set first
-    builder = MoleculeDatasetBuilder(
-                repr_1=args.repr_1,  # ecfp, rdkit, unimol, pending unimol_ft
-                repr_2=args.repr_2,  # Default=None
-                split="scaffold",
-                val_ratio=0.2,
-                seed=42,  # Fix the test set split
-                molnet_name=args.dataset,
-            )
-    trainval_set, test_set = builder.build()
+## Repository Layout
 
-    # repetition
-    results = []
-    for r in range(args.repeats):
-        seed = args.seed + r
+```text
+acquisition/      Acquisition functions for active learning
+data_tools/       Dataset loading, scaffold/random splitting, and representations
+model/            Active learning, surrogate models, and GNN training pipelines
+script/           Main experiment and utility scripts
+utils/            Shared helpers for metrics, seeding, and graph construction
+visual/           Plotting and analysis scripts
+data/             Local data files
+```
 
-        train_set, val_set = split_train_val(
-            trainval_set,
-            split="scaffold",
-            val_ratio=0.2,
-            seed=seed,
-        )
 
-        """
-        Code block to return X_pool, y_pool, X_val, y_val, X_test, y_test
-        Only repr_1:
-            fixed representations (Fixed)
-            pre-trained foundation model's embedding (FM)
-            GNN embedding (GNN)
-        repr_1 and repr_2:
-            FM + Fixed
-            GNN + Fixed
-            GNN + FM
-        """
+## Data
 
-        history = run_gp_active_learning(X_pool, y_pool, X_val, y_val,
-                                         X_test, y_test, seed,
-                                         strategy=args.uq,
-                                         n_initial=args.init_train_size,
-                                         n_iterations=args.iteration,
-                                         n_batch=args.batch_size)
-        summarize_single_history(history)
+For MoleculeNet-style benchmarks, the code uses `torch_geometric.datasets.MoleculeNet` and writes downloaded data under `./data/MoleculeNet` by default. Typical dataset names include `ESOL`, `FreeSolv`, and `Lipo`.
 
-        results.append({
-            "fold": k,
-            "model_type": ,
-            "uq": ,
-            "history": history,
-        })
-    ```
+The `AqSolDB` option is loaded from Hugging Face via `maomlab/AqSolDB`.
 
-2. Retrieval metrics:
-    - Rank the property labels of the test set (ascending order for permeability, from more permeable to less permeable).
+The `permeability` dataset is included in `data/` as pre-split CSV files:
 
-    - In each round of AL, use the trained model and the same acquisition function to retrieve samples from the test set, compute how many retrieved samples appearing in the top-$K$ ranked samples.
-    
-    - Retrieval rate: given the batch size $N$ in each round of AL, and the top-$K$ compounds related to the property ($N \geq K$)
-    
-        $Rtr = \frac{k}{N}$,
 
-        where $k$ is the acquired amount of compounds from the top-$K$ compounds.
+These files are used automatically when `--dataset permeability` is selected. The expected columns are `Smiles` and `MTB Standardized Residuals`.
 
-    - Enrichment Factor ($EF$):
+## Usage
 
-        $EF = \frac{Rtr_{AL}}{Rtr_{Random}}$
+Basic active learning run with a Gaussian Process surrogate, ECFP representation, expected improvement acquisition, and scaffold splitting:
 
-3. GNN with AL
-    - The current issue of GNN is that GNN embeddings always give a very high and stable performance in the AL process, which is because of the experimental design:
-        - In each repetition, we split train and val sets, use the whole train set to train the GNN model.
-        - Then we use the best GNN to generate embeddings for train, val, and test sets, use them as inputs for AL pipeline.
-        - The AL process starts with an initial training set, which is only a part of the whole training set that used to train the GNN.
+```bash
+python -m script.train \
+  --dataset ESOL \
+  --repr_1 ecfp \
+  --model_type gp \
+  --uq EI \
+  --repeats 10 \
+  --seed 42 \
+  --init_train_size 200 \
+  --iteration 15 \
+  --batch_size 50 \
+  --split_mode scaffold
+```
 
-    - The problem is that we used the whole AL "pool" to train the GNN, so the model has seen all the samples in the pool, and it will encode some "remaining pool" information into the initial AL training set embeddings. It's a potential data leakage for AL.
+Example fused-representation run:
 
-    - Essentially, all the samples we acquired from the AL pool are unlabeled. We select them and then request label. Thus, letting the GNN encoder see the pool with label is a data leakage.
+```bash
+python -m script.train \
+  --dataset Lipo \
+  --repr_1 Chemprop \
+  --repr_2 rdkit \
+  --model_type gp \
+  --uq EI \
+  --repeats 10 \
+  --seed 42 \
+  --init_train_size 200 \
+  --iteration 15 \
+  --batch_size 50 \
+  --split_mode scaffold
+```
 
-    - Redesign this experiment:
-        - Train the GNN in each round of AL by using the sampled subset.
-        - Now the initial sampling requires representations to do Kmeans clustering, which is not suitable for training GNN in each round, as an untrained GNN cannot generate embedding to do so. So I'll just randomly sample some training data for GNN's initial set.
+Example GNN-based representation run:
 
-4. Probably only using the initial training set to fine-tune foundation models.
+```bash
+python -m script.train \
+  --dataset FreeSolv \
+  --repr_1 Chemprop \
+  --model_type gp \
+  --uq EI \
+  --repeats 10 \
+  --seed 42 \
+  --init_train_size 200 \
+  --iteration 15 \
+  --batch_size 50 \
+  --split_mode scaffold
+```
+
+## Main Options
+
+- `--dataset`: dataset name. Examples: `ESOL`, `FreeSolv`, `Lipo`, `AqSolDB`, `permeability`.
+- `--repr_1`, `--repr_2`: molecular representations. Supported fixed/pretrained representations include `ecfp`, `rdkit`, `unimol`, `chemberta`, and `molformer`; GNN representations include `Chemprop` and `AttentiveFP`.
+- `--model_type`: surrogate model, either `gp` or `rf`.
+- `--uq`: acquisition strategy. Common options include `random`, `greedy`, `UCB`, `EI`, `PI`, `entropy`, `novelty_uncertainty_addition`, `novelty_variance_reduction`, `variance_reduction_novelty`, and `novelty_uncertainty_filter`. Use `None` or omit this argument for a non-active-learning baseline.
+- `--split_mode`: `scaffold` or `random`.
+- `--repeats`: number of repeated runs.
+- `--init_train_size`: initial labeled pool size.
+- `--iteration`: number of active learning rounds.
+- `--batch_size`: number of molecules acquired per round.
+- `--gnn_train_round`: retrain the GNN encoder during each active learning round instead of pretraining once per repeat.
+
+## Outputs
+
+Each run writes results to:
+
+```text
+results/<dataset>_<reprs>_<uq>_<model_type>_<split_mode>/
+```
+
+The main result file is:
+
+```text
+results.json
+```
+
+It stores per-repeat and per-round metrics including validation/test RMSE, validation/test R2, retrieval metrics when available, and additional Tanimoto statistics for novelty-aware acquisition runs.
