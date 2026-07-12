@@ -29,8 +29,6 @@ data/             Local data files
 
 For MoleculeNet-style benchmarks, the code uses `torch_geometric.datasets.MoleculeNet` and writes downloaded data under `./data/MoleculeNet` by default. Typical dataset names include `ESOL`, `FreeSolv`, and `Lipo`.
 
-The `AqSolDB` option is loaded from Hugging Face via `maomlab/AqSolDB`.
-
 The `permeability` dataset is included in `data/` as pre-split CSV files:
 
 
@@ -87,10 +85,32 @@ python -m script.train \
   --split_mode scaffold
 ```
 
+Example fine-tuned foundation-model run (`molformer_ft` / `chemberta_ft`).
+These representations supervise-fine-tune the encoder on the current labeled set
+at every active learning round, then re-embed the pool with the updated encoder
+before the GP acquisition step:
+
+```bash
+python -m script.train \
+  --dataset FreeSolv \
+  --repr_1 molformer_ft \
+  --model_type gp \
+  --uq EI \
+  --repeats 3 \
+  --seed 42 \
+  --init_train_size 80 \
+  --iteration 10 \
+  --batch_size 28 \
+  --split_mode scaffold
+```
+
+Swap `--repr_1 molformer_ft` for `chemberta_ft` to fine-tune ChemBERTa instead,
+or use `molformer` / `chemberta` (without `_ft`) for the frozen-encoder variants.
+
 ## Main Options
 
 - `--dataset`: dataset name. Examples: `ESOL`, `FreeSolv`, `Lipo`, `AqSolDB`, `permeability`.
-- `--repr_1`, `--repr_2`: molecular representations. Supported fixed/pretrained representations include `ecfp`, `rdkit`, `unimol`, `chemberta`, and `molformer`; GNN representations include `Chemprop` and `AttentiveFP`.
+- `--repr_1`, `--repr_2`: molecular representations. Supported fixed/pretrained representations include `ecfp`, `rdkit`, `unimol`, `chemberta`, and `molformer`; the fine-tuned foundation-model variants `chemberta_ft` and `molformer_ft` re-fine-tune the encoder each active learning round (single representation only, no `--repr_2`); GNN representations include `Chemprop` and `AttentiveFP`.
 - `--model_type`: surrogate model, either `gp` or `rf`.
 - `--uq`: acquisition strategy. Common options include `random`, `greedy`, `UCB`, `EI`, `PI`, `entropy`, `novelty_uncertainty_addition`, `novelty_variance_reduction`, `variance_reduction_novelty`, and `novelty_uncertainty_filter`. Use `None` or omit this argument for a non-active-learning baseline.
 - `--split_mode`: `scaffold` or `random`.
@@ -98,7 +118,7 @@ python -m script.train \
 - `--init_train_size`: initial labeled pool size.
 - `--iteration`: number of active learning rounds.
 - `--batch_size`: number of molecules acquired per round.
-- `--gnn_train_round`: retrain the GNN encoder during each active learning round instead of pretraining once per repeat.
+- `--gnn_train_round` / `--no-gnn_train_round`: retrain the GNN encoder from scratch during each active learning round instead of pretraining once per repeat. Enabled by default; pass `--no-gnn_train_round` to pretrain once. Applies only to GNN representations (`Chemprop`, `AttentiveFP`).
 
 ## Outputs
 

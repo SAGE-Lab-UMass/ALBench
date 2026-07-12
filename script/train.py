@@ -14,7 +14,7 @@ import numpy as np
 
 from rdkit import Chem, DataStructs
 from rdkit.Chem import AllChem
-from model.AL_pipeline import run_active_learning, run_GNN_active_learning, run_surrogate_once
+from model.AL_pipeline import run_active_learning, run_GNN_active_learning, run_surrogate_once, run_FM_gp_active_learning
 from data_tools.dataset import MoleculeDatasetBuilder, split_train_val
 from utils.helpers import set_seed, get_Xy, get_fuse_Xy, summarize_single_history
 from utils.GNN_utils import build_pyg_dataset
@@ -40,8 +40,10 @@ parser.add_argument("--iteration", type=int, default=15,
                     help="number of active learning iterations")
 parser.add_argument("--batch_size", type=int, default=50,
                     help="active learning batch size")
-parser.add_argument("--gnn_train_round", action="store_true", default=False,
-                    help="whether to retrain GNN at each AL round")
+parser.add_argument("--gnn_train_round", action=argparse.BooleanOptionalAction,
+                    default=True,
+                    help="retrain the GNN from scratch at each AL round "
+                         "(default: True; use --no-gnn_train_round to disable)")
 parser.add_argument("--weight_novelty", type=float, default=0.5,
                     help="weight for novelty vs uncertainty in combined acquisition function (0 to 1, only used if uq is novelty_uncertainty)")
 parser.add_argument("--novelty_top_k", type=int, default=100,
@@ -196,7 +198,13 @@ if args.uq in ["novelty_variance_reduction", "variance_reduction_novelty", "nove
         raise ValueError("novelty_variance_reduction requires --novelty_top_k.")
     exp_name += f"_topk{args.novelty_top_k}"
 
-if args.gnn_train_round:
+# Only tag the run with "_gnn_retrain" when it actually uses a GNN backbone.
+# gnn_train_round now defaults to True, but it is a no-op for non-GNN reprs
+# (rdkit / ecfp / FM / ...), so those runs must not inherit the suffix.
+_gnn_reprs = ["Chemprop", "AttentiveFP"]
+if args.gnn_train_round and (
+    args.repr_1 in _gnn_reprs or args.repr_2 in _gnn_reprs
+):
     exp_name += "_gnn_retrain"
 
 save_path = os.path.join("./results", exp_name)
@@ -340,6 +348,7 @@ for r in range(args.repeats):
 
     # use_gnn = False
     gnn_history = None
+    FM_history = None
 
     # Fixed repr only
     if args.repr_1 in non_GNN_list and not args.repr_2:
@@ -384,6 +393,23 @@ for r in range(args.repeats):
                 batch_size=50,
                 seed=seed,
             )
+    # Per-round fine-tuned FM (molformer_ft / chemberta_ft), single repr only.
+    # This branch runs the entire AL loop internally (fine-tune + re-embed +
+    # GP round each iteration) and returns its own history.
+    elif args.repr_1 in ["molformer_ft", "chemberta_ft"] and not args.repr_2:
+        FM_history = run_FM_gp_active_learning(
+            train_set, val_set, test_set,
+            save_dir=save_path,
+            model_key=args.repr_1.replace("_ft", ""),
+            seed=seed,
+            strategy=args.uq,
+            n_initial=args.init_train_size,
+            n_iterations=args.iteration,
+            n_batch=args.batch_size,
+            fm_epochs=50, fm_lr=2e-5, fm_batch_size=32,
+            embed_batch_size=64, max_length=512,
+            patience=5,
+        )
     # Fuse FM + fixed representations
     elif args.repr_1 in non_GNN_list and args.repr_2 in non_GNN_list:
         X_pool, y_pool, smiles_pool = get_fuse_Xy(train_set, args.repr_1, args.repr_2, return_smiles=True)
@@ -500,8 +526,12 @@ for r in range(args.repeats):
                     print(row)
 
     if args.uq:
+        # FM path is checked first: gnn_train_round defaults to True but is
+        # irrelevant to fine-tuned FM runs, which produce their own FM_history.
+        if args.repr_1 in ["molformer_ft", "chemberta_ft"] and not args.repr_2:
+            history = FM_history
         # if use_gnn:
-        if args.gnn_train_round:
+        elif args.gnn_train_round and args.repr_1 in ["Chemprop", "AttentiveFP"]:
             history = gnn_history
         else:
             history = run_active_learning(X_pool, y_pool, X_val, y_val,

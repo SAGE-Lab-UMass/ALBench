@@ -197,13 +197,19 @@ def get_pretrained_transformer(model):
     if model == "molformer":
         model_name = "ibm/MoLFormer-XL-both-10pct"
         # model_name = "DeepChem/MoLFormer-c3-1.1B"
+        # Pin remote modeling code to a revision compatible with this env's
+        # transformers version (newer commits require create_bidirectional_mask,
+        # absent in transformers 4.57.x).
+        molformer_revision = "7b12d946c181a37f6012b9dc3b002275de070314"
         model = AutoModel.from_pretrained(model_name,
                                           cache_dir=cache_dir,
                                           deterministic_eval=True,
-                                          trust_remote_code=True)
+                                          trust_remote_code=True,
+                                          revision=molformer_revision)
         tokenizer = AutoTokenizer.from_pretrained(model_name,
                                                   cache_dir=cache_dir,
-                                                  trust_remote_code=True)
+                                                  trust_remote_code=True,
+                                                  revision=molformer_revision)
     elif model == "chemberta":
         model_name = "DeepChem/ChemBERTa-100M-MLM"
         model = AutoModel.from_pretrained(model_name, cache_dir=cache_dir)
