@@ -35,11 +35,22 @@ def scaffold_balanced_split(
     scaffolds = []
     valid_indices = []
 
+    # Acyclic molecules map to an empty Bemis-Murcko scaffold (""). Grouping them
+    # under that shared key creates one giant pseudo-scaffold family that gets
+    # assigned as a single block (e.g. all 320 FreeSolv acyclics into validation).
+    # Instead, force every empty-scaffold molecule directly into the training set;
+    # they carry no scaffold, so this introduces no scaffold leakage.
+    empty_scaffold_indices = []
+
     for i, item in enumerate(samples):
         s = get_scaffold(item["smiles"])
-        if s is not None:
-            scaffolds.append(s)
-            valid_indices.append(i)
+        if s is None:
+            continue
+        if s == "":
+            empty_scaffold_indices.append(i)
+            continue
+        scaffolds.append(s)
+        valid_indices.append(i)
 
     # projection: scaffold -> indices
     scaffold_to_indices = {}
@@ -63,7 +74,8 @@ def scaffold_balanced_split(
     rng.shuffle(small_sets)
     all_index_sets = big_sets + small_sets
 
-    train_indices = []
+    # Empty-scaffold molecules are pinned to training up front.
+    train_indices = list(empty_scaffold_indices)
     val_indices = []
     for index_set in all_index_sets:
         if len(train_indices) + len(index_set) <= train_size_target:
@@ -78,11 +90,22 @@ def scaffold_balanced_split(
             for idx in indices:
                 index_to_scaffold[idx] = scaffold
 
-        # Get unique scaffolds in train and val splits
-        train_scaffolds = set(index_to_scaffold[idx] for idx in train_indices)
-        val_scaffolds = set(index_to_scaffold[idx] for idx in val_indices)
+        # Count distinct non-empty scaffolds in each split. Empty-scaffold
+        # (acyclic) molecules were forced into training and are not keyed here,
+        # so index_to_scaffold.get(idx) is None for them and is skipped.
+        train_scaffolds = set(
+            s for idx in train_indices
+            if (s := index_to_scaffold.get(idx)) is not None
+        )
+        val_scaffolds = set(
+            s for idx in val_indices
+            if (s := index_to_scaffold.get(idx)) is not None
+        )
 
-    print(f"Set1 scaffold: {len(train_scaffolds)} | Set2 scaffold: {len(val_scaffolds)}")
+        print(
+            f"Set1 scaffold: {len(train_scaffolds)} "
+            f"| Set2 scaffold: {len(val_scaffolds)}"
+        )
 
     return train_indices, val_indices
 
